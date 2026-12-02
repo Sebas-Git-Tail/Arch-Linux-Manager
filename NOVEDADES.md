@@ -3,6 +3,13 @@
 Lo que cambió en cada versión. El Manager lo muestra la primera vez que se abre una versión nueva y siempre
 desde el botón del regalito. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 4.18.2 (02/12/2026)
+- Respaldo-Linux ya no copia lo que las apps vuelven a armar solas: las cachés de las apps (como Discord o
+  Claude) y, en Minecraft, el mapa de JourneyMap y la caché de lejanía de Voxy. Los mundos, las capturas y
+  los waypoints del mapa se siguen respaldando. Los respaldos son más chicos y terminan antes.
+- [Sebastián] Tampoco copia Compilar, el SDK de Android, Qt, la caché de Gradle y Bun, ni el emulador de
+  Android (.android/avd). Las claves de firma de los APK que están en .android sí se respaldan.
+
 ## 4.18.1 (28/11/2026)
 - Apps del AUR muestra también las apps que todavía no están instaladas, con su botón «Instalar». Desde que
   existe la sección solo aparecían las que ya tenías instaladas.
