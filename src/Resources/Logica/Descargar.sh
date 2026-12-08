@@ -66,7 +66,7 @@ while (( $# )); do
         --vcodec)       [[ $# -ge 2 ]] || error "Falta el códec después de --vcodec"; vcodec=$2; shift ;;
         --acodec)       [[ $# -ge 2 ]] || error "Falta el códec después de --acodec"; acodec=$2; shift ;;
         --contenedor)   [[ $# -ge 2 ]] || error "Falta el formato después de --contenedor"; contenedor=$2; shift ;;
-        --)           shift; break ;;
+        --)             shift; break ;;
         -*)             error "Opción desconocida: $1" ;;
         *)              break ;;
     esac
