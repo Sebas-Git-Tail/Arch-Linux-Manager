@@ -21,7 +21,10 @@
 #   --vcodec FAMILIA  códec de video preferido: av1, vp9, h264, h265 o vp8
 #   --acodec FAMILIA  códec de audio preferido: opus, aac, vorbis, mp3, ac3, eac3 o flac
 #                     Si un video no tiene lo pedido, se baja lo más parecido (no falla).
-#   Los videos siempre quedan en un contenedor MKV.
+#   --contenedor C    formato del archivo de video: mkv (lo de siempre), mp4 o webm.
+#                     mp4 prefiere H.264 y AAC (se ve directo en Discord y WhatsApp); webm
+#                     solo baja VP9/AV1/VP8 con Opus/Vorbis y va sin carátula. Un códec pedido
+#                     que no entra en ese formato no se tiene en cuenta.
 #
 # Eventos (stdout, uno por línea: PALABRA y el resto de la línea):
 #   AVISO <texto>           información para mostrar al usuario
@@ -48,7 +51,7 @@ emitir() { printf '%s\n' "$*"; }
 error() { emitir "ERROR $*"; exit 2; }
 
 destino="" audio=no playlist=si cookies=no miniaturas="" pistas=no audios="" subtitulos=""
-calidad="" vcodec="" acodec=""
+calidad="" vcodec="" acodec="" contenedor=""
 while (( $# )); do
     case "$1" in
         --destino)      [[ $# -ge 2 ]] || error "Falta la carpeta después de --destino"; destino=$2; shift ;;
@@ -62,7 +65,8 @@ while (( $# )); do
         --calidad)      [[ $# -ge 2 ]] || error "Falta la altura después de --calidad"; calidad=$2; shift ;;
         --vcodec)       [[ $# -ge 2 ]] || error "Falta el códec después de --vcodec"; vcodec=$2; shift ;;
         --acodec)       [[ $# -ge 2 ]] || error "Falta el códec después de --acodec"; acodec=$2; shift ;;
-        --)             shift; break ;;
+        --contenedor)   [[ $# -ge 2 ]] || error "Falta el formato después de --contenedor"; contenedor=$2; shift ;;
+        --)           shift; break ;;
         -*)             error "Opción desconocida: $1" ;;
         *)              break ;;
     esac
@@ -86,9 +90,23 @@ fi
 [[ -z "$calidad" || "$calidad" =~ ^[1-9][0-9]{1,4}$ ]] || error "Calidad inválida: «$calidad» (tiene que ser una altura, ej.: 1080)"
 case "$vcodec" in ""|av1|vp9|h264|h265|vp8) ;; *) error "Códec de video desconocido: «$vcodec»" ;; esac
 case "$acodec" in ""|opus|aac|vorbis|mp3|ac3|eac3|flac) ;; *) error "Códec de audio desconocido: «$acodec»" ;; esac
-if [[ "$audio" == si && -n "$calidad$vcodec$acodec" ]]; then
-    error "--calidad, --vcodec y --acodec son para videos: no se pueden usar con --audio"
+case "$contenedor" in ""|mkv|mp4|webm) ;; *) error "Formato desconocido: «$contenedor» (tiene que ser mkv, mp4 o webm)" ;; esac
+if [[ "$audio" == si && -n "$calidad$vcodec$acodec$contenedor" ]]; then
+    error "--calidad, --vcodec, --acodec y --contenedor son para videos: no se pueden usar con --audio"
 fi
+contenedor=${contenedor:-mkv}
+
+# Lo que entra en cada formato sin convertir (igual que OpcionesPistas::entraEn de comun-qt)
+entra_en() {   # entra_en FAMILIA -> 0 si entra en $contenedor
+    case "$contenedor:$1" in
+        mkv:*|*:) return 0 ;;
+        mp4:h264|mp4:h265|mp4:av1|mp4:vp9|mp4:aac|mp4:mp3|mp4:opus|mp4:flac|mp4:ac3|mp4:eac3) return 0 ;;
+        webm:vp9|webm:av1|webm:vp8|webm:opus|webm:vorbis) return 0 ;;
+    esac
+    return 1
+}
+entra_en "$vcodec" || vcodec=""
+entra_en "$acodec" || acodec=""
 
 if [[ "$pistas" == no ]]; then
     [[ -n "$destino" ]] || error "Falta --destino"
@@ -260,8 +278,14 @@ Parametros=(
 if [[ "$audio" == si ]]; then
     Parametros+=(-x)
 else
-    # Los videos siempre en MKV: une video y audio en MKV y pasa a MKV lo que venga en un solo archivo
-    Parametros+=(--merge-output-format mkv --remux-video mkv)
+    # El formato elegido (MKV si no): une video y audio en él y pasa a él lo que venga en un solo archivo
+    Parametros+=(--merge-output-format "$contenedor" --remux-video "$contenedor")
+    case "$contenedor" in
+        # que se vea en todos lados (Discord, WhatsApp, celulares): H.264 y AAC antes que lo demás
+        mp4)  Parametros+=(-S "vcodec:h264,acodec:aac") ;;
+        # WebM no lleva carátula: con --embed-thumbnail yt-dlp marca la descarga como fallida
+        webm) Parametros+=(--no-embed-thumbnail) ;;
+    esac
 fi
 [[ "$playlist" == no ]] && Parametros+=(--no-playlist)
 if [[ "$cookies" == si ]]; then
@@ -279,6 +303,8 @@ if (( ${#lista_subtitulos[@]} )); then
         --sub-langs "$(IFS=,; printf '%s' "${lista_subtitulos[*]}")"
         -o "subtitle:$TEMPORAL/subtitulos/%(id)s.%(ext)s"
     )
+    # WebM solo acepta subtítulos WebVTT
+    [[ "$contenedor" == webm ]] && Parametros+=(--convert-subs vtt)
 fi
 
 # ── Selector de formatos de yt-dlp ──────────────────────────────────────────────────────
@@ -300,6 +326,15 @@ case "$acodec" in
     ac3)    filtro_acodec="[acodec~='^ac-?3']" ;;
     eac3)   filtro_acodec="[acodec~='^(ec-?3|eac3)']" ;;
     flac)   filtro_acodec="[acodec=flac]" ;;
+esac
+# Lo que entra en el formato elegido: va en todas las alternativas (vacío en MKV). En MP4 también
+# vale un códec que el sitio no informa (suele ser un .mp4 común); en WebM no, porque fallaría al unir.
+cv="" ca=""
+case "$contenedor" in
+    mp4)  cv="[vcodec~=?'^(avc[13]|h264|hev1|hvc1|hevc|h265|av01|vp0?9)']"
+          ca="[acodec~=?'^(mp4a|aac|mp3|opus|flac|ac-?3|ec-?3|eac3)']" ;;
+    webm) cv="[vcodec~='^(vp0?[89]|av01)']"
+          ca="[acodec~='^(opus|vorbis)']" ;;
 esac
 
 # Alternativas con las pistas de audio elegidas, que van todas dentro del mismo archivo (se
@@ -340,21 +375,22 @@ con_idiomas() {
 # después un archivo con video y audio juntos que cumpla (algunos sitios solo tienen esos); después
 # solo la calidad (si el video no tiene ese códec); al final lo de siempre (bv*+ba/b).
 # «bv» y no «bv*»: bv* acepta formatos que ya traen audio y entonces no se les puede sumar otro.
-if [[ -n "$filtro_alto$filtro_vcodec$filtro_acodec" ]] || (( ${#lista_audios[@]} )); then
+# Todas las alternativas llevan lo que entra en el formato elegido ($cv y $ca).
+if [[ -n "$filtro_alto$filtro_vcodec$filtro_acodec$cv" ]] || (( ${#lista_audios[@]} )); then
     selector=""
-    pedido="bv$filtro_alto$filtro_vcodec"
-    solo_alto="bv$filtro_alto"
+    pedido="bv$filtro_alto$filtro_vcodec$cv"
+    solo_alto="bv$filtro_alto$cv"
     if (( ${#lista_audios[@]} )); then
-        selector+=$(con_idiomas "$pedido" "$filtro_acodec")
-        [[ -n "$filtro_vcodec$filtro_acodec" ]] && selector+=$(con_idiomas "$solo_alto" "")
+        selector+=$(con_idiomas "$pedido" "$filtro_acodec$ca")
+        [[ -n "$filtro_vcodec$filtro_acodec" ]] && selector+=$(con_idiomas "$solo_alto" "$ca")
         Parametros+=(--audio-multistreams)
     fi
-    [[ -n "$filtro_acodec" ]] && selector+="$pedido+ba$filtro_acodec/"
-    selector+="$pedido+ba/"
-    [[ -n "$filtro_alto$filtro_vcodec" ]] && selector+="b$filtro_alto$filtro_vcodec/"
-    [[ -n "$filtro_vcodec" ]] && selector+="$solo_alto+ba/"
-    [[ -n "$filtro_alto" && -n "$filtro_vcodec" ]] && selector+="b$filtro_alto/"
-    Parametros+=(-f "${selector}bv*+ba/b")
+    [[ -n "$filtro_acodec" ]] && selector+="$pedido+ba$filtro_acodec$ca/"
+    selector+="$pedido+ba$ca/"
+    [[ -n "$filtro_alto$filtro_vcodec" ]] && selector+="b$filtro_alto$filtro_vcodec$cv$ca/"
+    [[ -n "$filtro_vcodec" ]] && selector+="$solo_alto+ba$ca/"
+    [[ -n "$filtro_alto" && -n "$filtro_vcodec" ]] && selector+="b$filtro_alto$cv$ca/"
+    Parametros+=(-f "${selector}bv*$cv+ba$ca/b$cv$ca")
 fi
 
 # La miniatura más reciente (vacío si no hay)
@@ -400,6 +436,10 @@ for i in "${!URLs[@]}"; do
         done < "$RUTAS"
     fi
     if [[ $estado -ne 0 || ! -s "$RUTAS" ]]; then
+        # Si en WebM no hubo nada que entre, se explica (igual que explicarFallo de comun-qt)
+        if [[ "$audio" == no && "$contenedor" == webm && "$mensaje" == *"Requested format is not available"* ]]; then
+            mensaje="Este video no viene en VP9 o AV1 con Opus, así que no entra en WebM: bajalo en MKV o MP4."
+        fi
         emitir "FALLO ${mensaje:-yt-dlp terminó con código $estado}"
         (( fallidas++ ))
     fi

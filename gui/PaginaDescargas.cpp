@@ -10,6 +10,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -49,6 +50,11 @@ PaginaDescargas::PaginaDescargas(Tipo tipo, const QString &logica, QWidget *pare
     ui->comboPlataforma->setVisible(videos);
     ui->checkPlaylist->setVisible(musica);
     ui->checkPistas->setVisible(videos);
+    // «Elegir formato, calidad…» se recuerda: quien siempre quiere MP4 (para Discord) la tilda una sola vez
+    ui->checkPistas->setChecked(QSettings().value(QStringLiteral("descargas/elegir"), false).toBool());
+    connect(ui->checkPistas, &QCheckBox::toggled, this, [](bool marcado) {
+        QSettings().setValue(QStringLiteral("descargas/elegir"), marcado);
+    });
     ui->botonYoutubeMusic->setVisible(musica);
     ui->checkCookies->setVisible(tipo != Tipo::Archivos);
 
@@ -208,12 +214,11 @@ void PaginaDescargas::terminoPistas(int codigo, QProcess::ExitStatus estado)
     } else if (estado == QProcess::CrashExit || codigo == 2 || fallidas == urlsEnCurso.size()) {
         // Si no se pudo consultar ninguna URL, tampoco se van a poder descargar
         terminar(tr("No se pudo descargar (ver los avisos abajo)."));
-    } else if (audiosOfrecidos.size() < 2 && subtitulosOfrecidos.isEmpty() && formatosOfrecidos.isEmpty()) {
-        anotar(tr("No hay calidades, subtítulos ni otras pistas de audio para elegir: se descarga como siempre."));
-        iniciarDescarga({});
     } else {
+        // Aunque el sitio no informe calidades ni pistas, el diálogo se abre igual: el formato del
+        // archivo (MKV, MP4 o WebM) siempre se puede elegir
         ui->barraTotal->setValue(ui->barraTotal->maximum());
-        tema::mostrarEstado(ui->etiquetaEstado, tr("Elegí la calidad, los códecs y qué subtítulos y pistas de audio incluir."));
+        tema::mostrarEstado(ui->etiquetaEstado, tr("Elegí el formato, la calidad y qué subtítulos y pistas de audio incluir."));
         DialogoPistas dialogo(audiosOfrecidos.values(), subtitulosOfrecidos.values(), formatosOfrecidos,
                               codecsAudioOfrecidos, this);
         if (dialogo.abrir() == QDialog::Accepted)
@@ -232,7 +237,7 @@ void PaginaDescargas::terminar(const QString &estado)
     tema::mostrarEstado(ui->etiquetaEstado, estado);
 }
 
-// eleccion: lo elegido en el diálogo (vacío = descarga de siempre, en MKV)
+// eleccion: lo elegido en el diálogo (vacío = descarga de siempre, en MKV; el formato elegido va con --contenedor)
 void PaginaDescargas::iniciarDescarga(const Eleccion &eleccion)
 {
     QStringList argumentos{scriptDescargar, QStringLiteral("--destino"), carpetaEnCurso};
@@ -255,6 +260,8 @@ void PaginaDescargas::iniciarDescarga(const Eleccion &eleccion)
         argumentos << QStringLiteral("--vcodec") << eleccion.vcodec;
     if (!eleccion.acodec.isEmpty())
         argumentos << QStringLiteral("--acodec") << eleccion.acodec;
+    if (!eleccion.contenedor.isEmpty() && tipo != Tipo::Musica)
+        argumentos << QStringLiteral("--contenedor") << eleccion.contenedor;
     argumentos << QStringLiteral("--") << urlsEnCurso;
 
     fallidas = listas = 0;

@@ -3,6 +3,14 @@
 Lo que cambió en cada versión. El Manager lo muestra la primera vez que se abre una versión nueva y siempre
 desde el botón del regalito. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 4.19.0 (08/12/2026)
+- En Vídeos, «Elegir formato, calidad, audio y subtítulos» deja elegir el formato del archivo con tres
+  tarjetas que muestran lo bueno y lo malo de cada uno: MKV (el de siempre, sigue siendo el de entrada), MP4
+  y WebM. En MP4 los videos se ven directo en Discord y WhatsApp, sin que los demás tengan que descargarlos.
+- Esa casilla ahora se recuerda: si siempre querés elegir, la tildás una sola vez.
+- [Sebastián] MP4 prefiere H.264 y AAC (`-S vcodec:h264,acodec:aac`); WebM solo VP9/AV1/VP8 con Opus/Vorbis,
+  sin carátula y con subtítulos WebVTT. `Descargar.sh --contenedor mkv|mp4|webm`.
+
 ## 4.18.2 (02/12/2026)
 - Respaldo-Linux ya no copia lo que las apps vuelven a armar solas: las cachés de las apps (como Discord o
   Claude) y, en Minecraft, el mapa de JourneyMap y la caché de lejanía de Voxy. Los mundos, las capturas y

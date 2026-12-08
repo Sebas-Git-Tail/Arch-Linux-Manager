@@ -760,6 +760,7 @@ while (( $# )); do
     case "$1" in --print-to-file) rutas=$3; shift 2 ;; -P) destino=$2; shift ;; --) url=$2; break ;; esac; shift
 done
 [[ "$url" == *falla* ]] && { echo "ERROR: [youtube] abc: Video no disponible"; exit 1; }
+[[ "$url" == *sinformato* ]] && { echo "ERROR: [youtube] abc: Requested format is not available. Use --list-formats"; exit 1; }
 mkdir -p "$destino/Canal"; echo video > "$destino/Canal/Titulo.mkv"
 echo "[download] Destination: $destino/Canal/Titulo.mkv"
 echo "[download]  50.0% of 10.00MiB at 1.00MiB/s"
@@ -778,10 +779,27 @@ igual "baja y sale con 0" "$codigo" "0"
 grep -qx "LISTO $TMP/videos/Canal/Titulo.mkv" <<< "$salida" && ok "LISTO con la ruta final" || mal "LISTO" "$salida"
 grep -qx "PROGRESO 50" <<< "$salida" && ok "informa el progreso" || mal "progreso" "$salida"
 grep -qx "ARCHIVO Titulo.mkv" <<< "$salida" && ok "informa el archivo" || mal "archivo" "$salida"
-grep -qx -- "--remux-video" "$YTDLP_ARGS" && ok "los videos salen en MKV" || mal "MKV"
+igual "los videos salen en MKV de entrada" "$(grep -A1 -x -- "--remux-video" "$YTDLP_ARGS" | tail -1)" "mkv"
+grep -qx -- "-f" "$YTDLP_ARGS" && mal "en MKV sin elegir nada no hay selector" || ok "en MKV sin elegir nada no hay selector"
 DESC --destino "$TMP/videos" --calidad 720 --vcodec av1 -- http://v/1 > /dev/null
 grep -qxF 'bv[height<=720][vcodec^=av01]+ba/b[height<=720][vcodec^=av01]/bv[height<=720]+ba/b[height<=720]/bv*+ba/b' "$YTDLP_ARGS" \
     && ok "selector de calidad y códec" || mal "selector" "$(grep -A1 -x -- -f "$YTDLP_ARGS" | tail -1)"
+DESC --destino "$TMP/videos" --contenedor avi -- http://v/1 > /dev/null; igual "rechaza un formato desconocido" "$?" "2"
+DESC --destino "$TMP/musica" --audio --contenedor mp4 -- http://v/1 > /dev/null; igual "--audio con --contenedor sale con 2" "$?" "2"
+DESC --destino "$TMP/videos" --contenedor mp4 -- http://v/1 > /dev/null
+igual "MP4: une y pasa a MP4" "$(grep -A1 -x -- "--merge-output-format" "$YTDLP_ARGS" | tail -1),$(grep -A1 -x -- "--remux-video" "$YTDLP_ARGS" | tail -1)" "mp4,mp4"
+igual "MP4: prefiere H.264 y AAC" "$(grep -A1 -x -- "-S" "$YTDLP_ARGS" | tail -1)" "vcodec:h264,acodec:aac"
+igual "MP4: selector con lo que entra" "$(grep -A1 -x -- "-f" "$YTDLP_ARGS" | tail -1)" \
+    "bv[vcodec~=?'^(avc[13]|h264|hev1|hvc1|hevc|h265|av01|vp0?9)']+ba[acodec~=?'^(mp4a|aac|mp3|opus|flac|ac-?3|ec-?3|eac3)']/bv*[vcodec~=?'^(avc[13]|h264|hev1|hvc1|hevc|h265|av01|vp0?9)']+ba[acodec~=?'^(mp4a|aac|mp3|opus|flac|ac-?3|ec-?3|eac3)']/b[vcodec~=?'^(avc[13]|h264|hev1|hvc1|hevc|h265|av01|vp0?9)'][acodec~=?'^(mp4a|aac|mp3|opus|flac|ac-?3|ec-?3|eac3)']"
+DESC --destino "$TMP/videos" --contenedor webm --vcodec h264 --subtitulos es -- http://v/1 > /dev/null
+igual "WebM: une en WebM" "$(grep -A1 -x -- "--merge-output-format" "$YTDLP_ARGS" | tail -1)" "webm"
+grep -qx -- "--no-embed-thumbnail" "$YTDLP_ARGS" && ok "WebM: sin carátula" || mal "WebM sin carátula"
+igual "WebM: subtítulos en WebVTT" "$(grep -A1 -x -- "--convert-subs" "$YTDLP_ARGS" | tail -1)" "vtt"
+grep -q "avc" "$YTDLP_ARGS" && mal "WebM: no tiene en cuenta H.264" || ok "WebM: no tiene en cuenta H.264 (no entra)"
+salida=$(DESC --destino "$TMP/videos" --contenedor webm -- http://v/sinformato)
+grep -q "^FALLO Este video no viene en VP9 o AV1" <<< "$salida" && ok "WebM: explica cuando no hay nada que entre" || mal "WebM sin formato" "$salida"
+salida=$(DESC --destino "$TMP/videos" -- http://v/sinformato)
+grep -q "^FALLO \[youtube\] abc: Requested format" <<< "$salida" && ok "MKV: el error de yt-dlp tal cual" || mal "MKV sin formato" "$salida"
 DESC --destino "$TMP/musica" --audio -- http://v/1 > /dev/null
 grep -qx -- "-x" "$YTDLP_ARGS" && ok "--audio extrae el audio" || mal "--audio"
 salida=$(DESC --destino "$TMP/videos" -- http://v/falla); codigo=$?
