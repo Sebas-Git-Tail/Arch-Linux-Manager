@@ -4,10 +4,11 @@
 # Minecraft/Respaldo.sh, con Ping.sh, Contraseña.sh, Rsync_Progreso.sh y Contador_Respaldos.sh).
 #
 # Uso: Respaldo.sh TIPO [opciones]  < contraseña
-#   TIPO      linux        tu carpeta personal → servidor (según la PC)
+#   TIPO      linux        tu carpeta personal → RAID de la PC y servidor (según la PC)
 #             restauracion servidor → tu carpeta personal (no borra nada que no esté en el respaldo)
-#             carina       trabajo de Carina (partición de Windows) → servidor
-#             minecraft    servidores de Minecraft → servidor
+#             carina       trabajo de Carina (partición de Windows) → RAID de la PC y servidor
+#             minecraft    servidores de Minecraft → RAID de la PC y servidor
+#             (lo del RAID, en la sección «RAID de la PC principal», más abajo)
 #             anteriores   lista las copias anteriores del respaldo de esta PC (eventos ANTERIOR)
 #   --forzar        (minecraft) respalda aunque haya servidores encendidos
 #   --ruta RUTA     (restauracion) trae solo esa carpeta o archivo, relativa a tu carpeta personal
@@ -183,9 +184,10 @@ copiar() {
             emitir "ARCHIVO $archivo"
         fi
     # pipefail: el código que importa es el de rsync, no el de tr
+    # VIA: cómo llega rsync al destino (al servidor, al RAID por el servidor o nada si es local)
     done < <(set -o pipefail
              SSHPASS="$password" rsync -ah --info=progress2,name1,stats1 \
-                 -e "sshpass -e ssh $SSH_OPCIONES" \
+                 "${VIA[@]}" \
                  "$@" 2>&1 | stdbuf -o0 tr '\r' '\n')
     wait $!
 }
@@ -255,6 +257,103 @@ EOF
 }
 anteriores_mensaje=""
 
+# --- RAID de la PC principal (desde la 4.20.0) ------------------------------------------------
+# Los respaldos (Linux, trabajo de Carina y Minecraft) se copian primero al RAID de la PC de
+# Sebastián ($RAID_RESPALDOS, el mismo árbol de carpetas que el servidor) y, cuando termina, al
+# servidor. Desde los otros equipos se llega por el servidor, con la misma contraseña:
+#  - prender-pc.sh --estado prende la PC por WOL si estaba apagada o la despierta si estaba en reposo;
+#  - rsync-al-raid.sh (como --rsync-path) lleva la copia hasta el rsync de la PC. Con
+#    --secluded-args los nombres y las opciones viajan por el protocolo, no por los dos shells;
+#  - apagar-pc.sh --esperar-respaldos la apaga al final, SOLO si este respaldo la prendió estando
+#    apagada del todo (si estaba prendida o en reposo, queda como estaba). Ese script además no la
+#    apaga si alguien la usa, y si otro equipo sigue respaldando espera a que termine.
+# Si la PC no aparece o la copia al RAID falla, se respalda igual en el servidor: la PC copia los
+# respaldos del servidor a su RAID todos los días (sincronizar-respaldos), así que se pone al día sola.
+# En la PC misma el RAID es una carpeta local y no se prende ni se apaga nada.
+RAID=no
+APAGAR_PC=no
+RAID_DESTINO=""
+VIA_SERVIDOR=(-e "sshpass -e ssh $SSH_OPCIONES")
+VIA_RAID=()
+VIA=("${VIA_SERVIDOR[@]}")
+
+preparar_raid() {
+    local salida estado
+    if es_maquina_pc; then
+        if [[ -d "$RAID_RESPALDOS" ]]; then
+            RAID=si RAID_DESTINO="$RAID_RESPALDOS" VIA_RAID=()
+            emitir "DESTINO También al RAID: $RAID_RESPALDOS (primero ahí, después al servidor)"
+        else
+            emitir "AVISO El RAID no está montado ($RAID_RESPALDOS): este respaldo va solo al servidor."
+        fi
+        return
+    fi
+    emitir "AVISO Buscando la PC de Sebastián para respaldar también en su RAID (si está apagada o en reposo, se prende; puede tardar un par de minutos)..."
+    # shellcheck disable=SC2086
+    salida=$(SSHPASS="$password" sshpass -e ssh $SSH_OPCIONES "$SERVIDOR" "$SERVIDOR_PC_PRENDER --estado" 2>/dev/null)
+    estado=$(sed -n 's/^ESTADO //p' <<< "$salida" | tail -n1)
+    case "$estado" in
+        prendida)
+            APAGAR_PC=si
+            emitir "AVISO La PC estaba apagada: se prendió y se apaga cuando termine el respaldo." ;;
+        ya-prendida|prendida-por-wol)
+            emitir "AVISO La PC ya estaba prendida: queda prendida." ;;
+        despertada)
+            emitir "AVISO La PC estaba en reposo: se despertó y queda prendida." ;;
+        *)
+            emitir "AVISO No se pudo prender la PC de Sebastián: esta vez se respalda solo en el servidor (el RAID se pone al día solo, más tarde)."
+            return ;;
+    esac
+    RAID=si RAID_DESTINO="$SERVIDOR:$RAID_RESPALDOS"
+    emitir "DESTINO También al RAID de la PC: $RAID_RESPALDOS (primero ahí, después al servidor)"
+    VIA_RAID=(-e "sshpass -e ssh $SSH_OPCIONES" "--rsync-path=$SERVIDOR_RSYNC_RAID" --secluded-args)
+}
+
+# Corre una función de copias primero contra el RAID y después contra el servidor. La función recibe
+# la carpeta de respaldos de ese destino (con «servidor:» adelante si es remota) y un texto para las
+# etapas. Si el RAID falla, se avisa y se sigue; si falla el servidor, es un error.
+# Uso: en_los_dos FUNCIÓN
+en_los_dos() {
+    local funcion="$1"
+    preparar_raid
+    if [[ "$RAID" == si ]]; then
+        VIA=("${VIA_RAID[@]}")
+        if ! "$funcion" "$RAID_DESTINO" " en el RAID"; then
+            emitir "AVISO No se pudo copiar todo al RAID de la PC. El respaldo sigue en el servidor y el RAID se pone al día solo, más tarde."
+        fi
+        VIA=("${VIA_SERVIDOR[@]}")
+        "$funcion" "$SERVIDOR:$SERVIDOR_RESPALDOS" " en el servidor" \
+            || error "rsync terminó con errores. Revisá la conexión con el servidor y volvé a intentarlo." 1
+    else
+        "$funcion" "$SERVIDOR:$SERVIDOR_RESPALDOS" "" \
+            || error "rsync terminó con errores. Revisá la conexión con el servidor y volvé a intentarlo." 1
+    fi
+}
+
+# Apaga la PC si este respaldo la prendió estando apagada (lo decide y lo comprueba el servidor).
+# Se llama al terminar y, si el respaldo se corta (error o cancelado), desde la trampa de salida.
+apagar_pc_si_corresponde() {
+    [[ "$APAGAR_PC" == si ]] || return 0
+    APAGAR_PC=no
+    local salida linea
+    # shellcheck disable=SC2086
+    salida=$(SSHPASS="$password" timeout 60 sshpass -e ssh $SSH_OPCIONES "$SERVIDOR" "$SERVIDOR_PC_APAGAR --esperar-respaldos" 2>&1)
+    case $? in
+        0) while IFS= read -r linea; do
+               [[ "$linea" == "PC apagándose." ]] && linea="La PC de Sebastián se apagó (estaba apagada antes del respaldo)."
+               [[ -n "$linea" ]] && emitir "AVISO $linea"
+           done <<< "$salida" ;;
+        *) emitir "AVISO La PC de Sebastián queda prendida:"
+           while IFS= read -r linea; do [[ -n "$linea" ]] && emitir "AVISO $linea"; done <<< "$salida" ;;
+    esac
+}
+al_salir() {
+    local codigo=$?
+    apagar_pc_si_corresponde
+    anotar_historial "$codigo"
+}
+trap al_salir EXIT
+
 # Carpeta del respaldo de esta PC en el servidor (la misma para respaldar y restaurar)
 carpeta_linux() {
     local usuario
@@ -277,15 +376,20 @@ linux)
         excluir_navegador=(--exclude=".config/librewolf/librewolf/$PERFIL_LIBREWOLF/storage/")
     fi
     emitir "DESTINO $HOME → $DESTINO:$SERVIDOR_RESPALDOS/$carpeta"
-    # --delete borra en el servidor lo que ya no está acá (lo borrado y lo pisado va a
-    # <carpeta>.anteriores/<fecha>); el filtro dice qué no copiar
-    anteriores_rsync "${carpeta##*/}"
-    copiar "Respaldando" --delete "${ANTERIORES_RSYNC[@]}" \
-        --filter="merge $COMMON/Rsync_Filtro.conf" \
-        "${excluir_navegador[@]}" \
-        "$HOME/" "$SERVIDOR:$SERVIDOR_RESPALDOS/$carpeta/" || error "rsync terminó con errores. Revisá la conexión con el servidor y volvé a intentarlo." 1
+    # --delete borra en el destino lo que ya no está acá (lo borrado y lo pisado va a
+    # <carpeta>.anteriores/<fecha>); el filtro dice qué no copiar. --mkpath: en el RAID puede
+    # faltar la carpeta del usuario (en el servidor ya existe).
+    copias_linux() {
+        anteriores_rsync "${carpeta##*/}"
+        copiar "Respaldando$2" --delete --mkpath "${ANTERIORES_RSYNC[@]}" \
+            --filter="merge $COMMON/Rsync_Filtro.conf" \
+            "${excluir_navegador[@]}" \
+            "$HOME/" "$1/$carpeta/"
+    }
+    en_los_dos copias_linux
     contar "$HOME/.config/Manager/Contador_Respaldos.conf"
     revisar_anteriores "$SERVIDOR_RESPALDOS/$carpeta.anteriores"
+    apagar_pc_si_corresponde
     ultimo_mensaje="Respaldo completado.$anteriores_mensaje"
     emitir "LISTO $ultimo_mensaje"
     ;;
@@ -378,16 +482,18 @@ carina)
     # S.I.Ap va adentro de «Trabajo de Carina»: la primera copia no la toca (--exclude), si no su
     # --delete la borraba y la segunda la volvía a copiar entera (y ahora iría toda a «anteriores»).
     # Las dos dejan lo borrado o pisado en la misma copia anterior: Trabajo de Carina.anteriores/<fecha>/
-    anteriores_rsync "Trabajo de Carina"
-    copiar "Respaldando el trabajo de Carina" --delete "${ANTERIORES_RSYNC[@]}" --exclude=/S.I.Ap/ \
-        "$ORIGEN/Usuarios/Carina/" "$SERVIDOR:$RUTA/Trabajo de Carina/" \
-        || error "rsync terminó con errores. Revisá la conexión con el servidor y volvé a intentarlo." 1
-    anteriores_rsync "Trabajo de Carina" S.I.Ap
-    copiar "Respaldando S.I.Ap" --delete "${ANTERIORES_RSYNC[@]}" \
-        "$ORIGEN/Program Files (x86)/S.I.Ap/" "$SERVIDOR:$RUTA/Trabajo de Carina/S.I.Ap/" \
-        || error "rsync terminó con errores. Revisá la conexión con el servidor y volvé a intentarlo." 1
+    copias_carina() {
+        anteriores_rsync "Trabajo de Carina"
+        copiar "Respaldando el trabajo de Carina$2" --delete --mkpath "${ANTERIORES_RSYNC[@]}" --exclude=/S.I.Ap/ \
+            "$ORIGEN/Usuarios/Carina/" "$1/carina/Windows/Trabajo de Carina/" || return 1
+        anteriores_rsync "Trabajo de Carina" S.I.Ap
+        copiar "Respaldando S.I.Ap$2" --delete --mkpath "${ANTERIORES_RSYNC[@]}" \
+            "$ORIGEN/Program Files (x86)/S.I.Ap/" "$1/carina/Windows/Trabajo de Carina/S.I.Ap/"
+    }
+    en_los_dos copias_carina
     contar "$HOME/.config/Manager/Contador_Respaldos_Carina.conf"
     revisar_anteriores "$RUTA/Trabajo de Carina.anteriores"
+    apagar_pc_si_corresponde
     ultimo_mensaje="Listo, que tenga un lindo día.$anteriores_mensaje"
     emitir "LISTO $ultimo_mensaje"
     ;;
@@ -408,12 +514,15 @@ minecraft)
     emitir "DESTINO $MINECRAFT_DIR → $DESTINO:$SERVIDOR_RESPALDOS/sebastian/Minecraft"
     # No copia lo que Paper vuelve a descargar solo (cache, libraries, versions) ni los logs.
     # Lo borrado o pisado va a sebastian/Minecraft.anteriores/<fecha>
-    anteriores_rsync Minecraft
-    copiar "Respaldando Minecraft" --delete "${ANTERIORES_RSYNC[@]}" \
-        --exclude="cache/" --exclude="libraries/" --exclude="versions/" --exclude="logs/" \
-        "$MINECRAFT_DIR/" "$SERVIDOR:$SERVIDOR_RESPALDOS/sebastian/Minecraft/" \
-        || error "rsync terminó con errores. Revisá la conexión con el servidor y volvé a intentarlo." 1
+    copias_minecraft() {
+        anteriores_rsync Minecraft
+        copiar "Respaldando Minecraft$2" --delete --mkpath "${ANTERIORES_RSYNC[@]}" \
+            --exclude="cache/" --exclude="libraries/" --exclude="versions/" --exclude="logs/" \
+            "$MINECRAFT_DIR/" "$1/sebastian/Minecraft/"
+    }
+    en_los_dos copias_minecraft
     revisar_anteriores "$SERVIDOR_RESPALDOS/sebastian/Minecraft.anteriores"
+    apagar_pc_si_corresponde
     ultimo_mensaje="Respaldo de Minecraft completado.$anteriores_mensaje"
     emitir "LISTO $ultimo_mensaje"
     ;;

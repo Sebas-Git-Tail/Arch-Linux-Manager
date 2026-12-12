@@ -3,6 +3,16 @@
 Lo que cambió en cada versión. El Manager lo muestra la primera vez que se abre una versión nueva y siempre
 desde el botón del regalito. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 4.20.0 (12/12/2026)
+- Los respaldos (Respaldo-Linux, el trabajo de Carina y Minecraft) se guardan ahora en dos lugares: primero
+  en el RAID de la PC de Sebastián y después en el servidor, como siempre. Si la PC está apagada o en reposo,
+  el servidor la prende sola. Al terminar se vuelve a apagar, pero solo si estaba apagada: si estaba prendida
+  o en reposo, queda como estaba. Si la PC no aparece, el respaldo se hace igual en el servidor.
+- [Sebastián] RAID en `/mnt/raid/Respaldos/Servidor` (mismo árbol que el servidor). Desde los otros equipos
+  va por el servidor con la misma contraseña: `prender-pc.sh --estado`, `rsync-al-raid.sh` como
+  `--rsync-path` con `--secluded-args`, y `apagar-pc.sh --esperar-respaldos`, que no la apaga si alguien
+  la usa y, si otro equipo sigue respaldando, espera a que termine. En la PC misma la copia es local.
+
 ## 4.19.0 (08/12/2026)
 - En Vídeos, «Elegir formato, calidad, audio y subtítulos» deja elegir el formato del archivo con tres
   tarjetas que muestran lo bueno y lo malo de cada uno: MKV (el de siempre, sigue siendo el de entrada), MP4

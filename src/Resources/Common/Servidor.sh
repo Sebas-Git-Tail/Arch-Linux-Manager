@@ -15,6 +15,14 @@
 SERVIDOR_USUARIO="sebastian"
 SERVIDOR_RESPALDOS="/home/sebastian/Respaldos"
 
+# RAID de la PC principal (desde la 4.20.0 los respaldos van primero ahí y después al servidor).
+# Desde los otros equipos se llega por el servidor: con la misma contraseña se corren sus scripts
+# para prender la PC (WOL), llevar el rsync hasta el RAID y apagarla (solo si estaba apagada).
+RAID_RESPALDOS="/mnt/raid/Respaldos/Servidor"
+SERVIDOR_PC_PRENDER="/home/sebastian/Repo/Scripts/prender-pc.sh"
+SERVIDOR_PC_APAGAR="/home/sebastian/Repo/Scripts/apagar-pc.sh"
+SERVIDOR_RSYNC_RAID="/home/sebastian/Repo/Scripts/rsync-al-raid.sh"
+
 # IPv4 por las que se conecta rsync/ssh
 SERVIDOR_IP_LOCAL="192.168.100.14"
 SERVIDOR_IP_TAILSCALE="100.101.213.44"
@@ -75,6 +83,10 @@ campos = {
     "web_tailscale": ("SERVIDOR_WEB_TAILSCALE", url),
     "host_tailscale": ("SERVIDOR_HOST_TAILSCALE", host),
     "ip_minecraft": ("SERVIDOR_MINECRAFT", ip),
+    "raid_respaldos": ("RAID_RESPALDOS", ruta),
+    "pc_prender": ("SERVIDOR_PC_PRENDER", ruta),
+    "pc_apagar": ("SERVIDOR_PC_APAGAR", ruta),
+    "rsync_raid": ("SERVIDOR_RSYNC_RAID", ruta),
 }
 for clave, (variable, formato) in campos.items():
     valor = datos.get(clave)

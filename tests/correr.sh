@@ -989,14 +989,37 @@ if command -v rsync &> /dev/null; then
 [[ "${SSHPASS:-}" == "$RESPALDO_CLAVE" ]] || exit 5
 exec "$@"
 SH
-    # ssh falso: corre el comando acá mismo (rsync --server, bash -s o true), como si fuera el servidor
+    # ssh falso: corre el comando acá mismo (rsync --server, bash -s o true), como si fuera el servidor.
+    # Con SERVIDOR_FALLA=1 la copia al servidor falla (la del RAID pasa por rsync-raid y sigue andando).
     cat > "$FR/ssh" <<'SH'
 #!/bin/bash
 while (( $# )); do case "$1" in -o|-i|-p|-l|-F) shift 2 ;; -*) shift ;; *) shift; break ;; esac; done
+[[ "${SERVIDOR_FALLA:-}" == 1 && "$*" == "rsync --server"* ]] && { echo "rsync: conexión cortada" >&2; exit 12; }
 exec bash -c "$*"
 SH
-    chmod +x "$FR/sshpass" "$FR/ssh"
-    printf '{"version": 1, "respaldos": "%s"}\n' "$SRV" > "$cache"
+    # Scripts falsos del servidor para el RAID de la PC: prender (dice ESTADO $PRENDER_ESTADO, sin
+    # nada = la PC no contestó), apagar (anota que lo llamaron) y el puente de rsync (rsync local;
+    # con RAID_FALLA=1 sale con 12, como si el RAID no estuviera montado)
+    cat > "$FR/prender" <<'SH'
+#!/bin/bash
+echo "prender $*" >> "$(dirname "$0")/llamadas.log"
+[[ -n "${PRENDER_ESTADO:-}" ]] && echo "ESTADO $PRENDER_ESTADO"
+true
+SH
+    cat > "$FR/apagar" <<'SH'
+#!/bin/bash
+echo "apagar $*" >> "$(dirname "$0")/llamadas.log"
+echo "PC apagándose."
+SH
+    cat > "$FR/rsync-raid" <<'SH'
+#!/bin/bash
+[[ "${RAID_FALLA:-}" == 1 ]] && { echo "rsync-al-raid: el RAID de la PC no está montado" >&2; exit 12; }
+exec rsync "$@"
+SH
+    chmod +x "$FR/sshpass" "$FR/ssh" "$FR/prender" "$FR/apagar" "$FR/rsync-raid"
+    RAIDF="$TMP/raid"
+    printf '{"version": 1, "respaldos": "%s", "raid_respaldos": "%s", "pc_prender": "%s", "pc_apagar": "%s", "rsync_raid": "%s"}\n' \
+        "$SRV" "$RAIDF" "$FR/prender" "$FR/apagar" "$FR/rsync-raid" > "$cache"
     U=$(whoami); DL="$SRV/$U/Linux"; AN="$SRV/$U/Linux.anteriores"
     mkdir -p "$SRV/$U" "$SRV/sebastian" "$SRV/carina/Windows"    # (en el servidor ya existen)
     # (los cambios cambian el tamaño: rsync compara tamaño y hora, y todo pasa en el mismo segundo)
@@ -1065,6 +1088,52 @@ SH
     salida=$(CAR); CA="$SRV/carina/Windows/Trabajo de Carina.anteriores"
     igual "Carina: lo pisado de las dos copias va a la misma carpeta anterior" "$(cat "$CA"/*/doc.txt "$CA"/*/S.I.Ap/datos.db 2>/dev/null | tr '\n' ' ')" "v1 v1 "
     grep -qx "ANTERIORES 2" <<< "$salida" && ok "Carina: S.I.Ap ya no se borra y se copia entera cada vez" || mal "Carina: ANTERIORES" "$(grep -i anterior <<< "$salida"; ls -R "$CA" | head -20)"
+
+    echo "Respaldo.sh: primero al RAID de la PC y después al servidor"
+    LL="$FR/llamadas.log"; RL="$RAIDF/$U/Linux"
+    [[ ! -e "$RAIDF" ]] && ok "sin respuesta de la PC no se toca el RAID" || mal "creó el RAID sin PC" "$(ls -R "$RAIDF" | head)"
+    rm -f "$LL"; echo raid1 > "$HR/r.txt"
+    salida=$(PRENDER_ESTADO=prendida RESP linux); codigo=$?
+    igual "PC apagada: copia en el RAID y en el servidor" "$codigo|$(cat "$RL/r.txt" 2>/dev/null)|$(cat "$DL/r.txt" 2>/dev/null)" "0|raid1|raid1"
+    igual "pide prender con --estado y apagar esperando otros respaldos" "$(cat "$LL" 2>/dev/null | tr '\n' ';')" "prender --estado;apagar --esperar-respaldos;"
+    etapas=$(grep '^ETAPA ' <<< "$salida" | tr '\n' ';')
+    igual "orden: RAID, después servidor" "$etapas" "ETAPA Respaldando en el RAID;ETAPA Respaldando en el servidor;"
+    grep -q '^AVISO La PC de Sebastián se apagó' <<< "$salida" && ok "avisa que la apagó" || mal "aviso de apagado" "$(grep AVISO <<< "$salida")"
+    [[ "$(grep -n 'se apagó' <<< "$salida" | cut -d: -f1)" -lt "$(grep -n '^LISTO' <<< "$salida" | cut -d: -f1)" ]] && ok "apaga antes del LISTO" || mal "apagó después del LISTO"
+    echo raid22 > "$HR/r.txt"
+    PRENDER_ESTADO=prendida RESP linux > /dev/null
+    igual "RAID: lo pisado va a Linux.anteriores, igual que en el servidor" "$(cat "$RAIDF/$U/Linux.anteriores"/*/r.txt 2>/dev/null)" "raid1"
+    for e in despertada ya-prendida prendida-por-wol; do
+        rm -f "$LL"; echo "$e" > "$HR/r.txt"
+        salida=$(PRENDER_ESTADO=$e RESP linux); codigo=$?
+        igual "PC $e: copia en el RAID y no la apaga" "$codigo|$(cat "$RL/r.txt" 2>/dev/null)|$(grep -c apagar "$LL")" "0|$e|0"
+    done
+    rm -f "$LL"; echo sin-pc > "$HR/r.txt"
+    salida=$(RESP linux); codigo=$?
+    igual "PC sin respuesta: solo al servidor, sin error" "$codigo|$(cat "$DL/r.txt")|$(cat "$RL/r.txt")" "0|sin-pc|prendida-por-wol"
+    grep -q '^AVISO No se pudo prender la PC' <<< "$salida" && ok "lo avisa" || mal "aviso sin PC" "$(grep AVISO <<< "$salida")"
+    rm -f "$LL"; echo falla > "$HR/r.txt"
+    salida=$(RAID_FALLA=1 PRENDER_ESTADO=prendida RESP linux); codigo=$?
+    igual "si el RAID falla, igual respalda en el servidor y apaga" "$codigo|$(cat "$DL/r.txt")|$(grep -c apagar "$LL")" "0|falla|1"
+    grep -q '^AVISO No se pudo copiar todo al RAID' <<< "$salida" && ok "avisa que el RAID falló" || mal "aviso de RAID" "$(grep AVISO <<< "$salida")"
+    rm -f "$LL"; echo nuevo-y-mas-largo > "$HR/r.txt"
+    SERVIDOR_FALLA=1 PRENDER_ESTADO=prendida RESP linux > /dev/null; codigo=$?
+    igual "si falla el servidor, sale con error y apaga igual la PC" "$codigo|$(grep -c apagar "$LL")" "1|1"
+    rm -f "$LL"; echo v3 > "$W/Usuarios/Carina/doc.txt"
+    salida=$(PRENDER_ESTADO=prendida CAR); codigo=$?
+    igual "Carina: nombres con espacios llegan al RAID" "$codigo|$(cat "$RAIDF/carina/Windows/Trabajo de Carina/doc.txt" "$RAIDF/carina/Windows/Trabajo de Carina/S.I.Ap/fijo.txt" 2>/dev/null | tr '\n' ' ')" "0|v3 fijo "
+    igual "Carina: las 2 copias al RAID antes que las 2 al servidor" "$(grep '^ETAPA ' <<< "$salida" | sed 's/.* en el //' | tr '\n' ' ')" "RAID RAID servidor servidor "
+    # En la PC misma: el RAID es local, no se prende ni se apaga nada
+    PC() { printf '%s\n' clave | HOME="$HR" PATH="$FR:$PATH" RESPALDO_CLAVE=clave SERVIDOR_PRUEBA_PUERTOS="192.168.100.14:22" \
+               MANAGER_MAC_PRUEBA="58:11:22:a9:df:de" PRENDER_ESTADO=prendida bash "$LOGICA/Respaldo.sh" "$@"; }
+    rm -f "$LL"; echo en-la-pc > "$HR/r.txt"
+    salida=$(PC linux); codigo=$?
+    igual "en la PC: copia local al RAID sin prender ni apagar" "$codigo|$(cat "$RL/r.txt")|$(cat "$LL" 2>/dev/null)" "0|en-la-pc|"
+    mv "$RAIDF" "$RAIDF.fuera"; echo sin-raid-montado > "$HR/r.txt"
+    salida=$(PC linux); codigo=$?
+    igual "en la PC sin el RAID montado: solo al servidor" "$codigo|$(cat "$DL/r.txt")|$([[ -e "$RAIDF" ]] && echo creó)" "0|sin-raid-montado|"
+    grep -q '^AVISO El RAID no está montado' <<< "$salida" && ok "avisa que el RAID no está montado" || mal "aviso RAID no montado" "$(grep AVISO <<< "$salida")"
+    mv "$RAIDF.fuera" "$RAIDF"
     rm -f "$cache"
 else
     echo "  (sin rsync: se saltean)"
