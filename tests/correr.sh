@@ -1098,6 +1098,8 @@ SH
     igual "pide prender con --estado y apagar esperando otros respaldos" "$(cat "$LL" 2>/dev/null | tr '\n' ';')" "prender --estado;apagar --esperar-respaldos;"
     etapas=$(grep '^ETAPA ' <<< "$salida" | tr '\n' ';')
     igual "orden: RAID, después servidor" "$etapas" "ETAPA Respaldando en el RAID;ETAPA Respaldando en el servidor;"
+    igual "muestra primero el destino del RAID y después el del servidor" "$(grep '^DESTINO ' <<< "$salida" | cut -d' ' -f2 | tr '\n' ' ')" "1.º 2.º "
+    grep -q "^DESTINO 1.º $HR → RAID de la PC: $RAIDF/$U/Linux$" <<< "$salida" && ok "el primer destino es el RAID" || mal "destino del RAID" "$(grep '^DESTINO' <<< "$salida")"
     grep -q '^AVISO La PC de Sebastián se apagó' <<< "$salida" && ok "avisa que la apagó" || mal "aviso de apagado" "$(grep AVISO <<< "$salida")"
     [[ "$(grep -n 'se apagó' <<< "$salida" | cut -d: -f1)" -lt "$(grep -n '^LISTO' <<< "$salida" | cut -d: -f1)" ]] && ok "apaga antes del LISTO" || mal "apagó después del LISTO"
     echo raid22 > "$HR/r.txt"
@@ -1112,6 +1114,7 @@ SH
     salida=$(RESP linux); codigo=$?
     igual "PC sin respuesta: solo al servidor, sin error" "$codigo|$(cat "$DL/r.txt")|$(cat "$RL/r.txt")" "0|sin-pc|prendida-por-wol"
     grep -q '^AVISO No se pudo prender la PC' <<< "$salida" && ok "lo avisa" || mal "aviso sin PC" "$(grep AVISO <<< "$salida")"
+    igual "sin PC: un solo destino, el servidor" "$(grep -c '^DESTINO ' <<< "$salida")|$(grep -c 'RAID de la PC' <<< "$(grep '^DESTINO' <<< "$salida")")" "1|0"
     rm -f "$LL"; echo falla > "$HR/r.txt"
     salida=$(RAID_FALLA=1 PRENDER_ESTADO=prendida RESP linux); codigo=$?
     igual "si el RAID falla, igual respalda en el servidor y apaga" "$codigo|$(cat "$DL/r.txt")|$(grep -c apagar "$LL")" "0|falla|1"

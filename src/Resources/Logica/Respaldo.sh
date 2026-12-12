@@ -282,7 +282,6 @@ preparar_raid() {
     if es_maquina_pc; then
         if [[ -d "$RAID_RESPALDOS" ]]; then
             RAID=si RAID_DESTINO="$RAID_RESPALDOS" VIA_RAID=()
-            emitir "DESTINO También al RAID: $RAID_RESPALDOS (primero ahí, después al servidor)"
         else
             emitir "AVISO El RAID no está montado ($RAID_RESPALDOS): este respaldo va solo al servidor."
         fi
@@ -305,17 +304,24 @@ preparar_raid() {
             return ;;
     esac
     RAID=si RAID_DESTINO="$SERVIDOR:$RAID_RESPALDOS"
-    emitir "DESTINO También al RAID de la PC: $RAID_RESPALDOS (primero ahí, después al servidor)"
     VIA_RAID=(-e "sshpass -e ssh $SSH_OPCIONES" "--rsync-path=$SERVIDOR_RSYNC_RAID" --secluded-args)
 }
 
 # Corre una función de copias primero contra el RAID y después contra el servidor. La función recibe
 # la carpeta de respaldos de ese destino (con «servidor:» adelante si es remota) y un texto para las
 # etapas. Si el RAID falla, se avisa y se sigue; si falla el servidor, es un error.
-# Uso: en_los_dos FUNCIÓN
+# Antes de copiar muestra los destinos en el orden en que se copian (DESTINO): primero el RAID, después el servidor.
+# Desde otro equipo la copia al RAID también entra por la IP del servidor, que la pasa a la PC (por eso no se muestra).
+# Uso: en_los_dos FUNCIÓN "ORIGEN PARA MOSTRAR" CARPETA_RELATIVA
 en_los_dos() {
-    local funcion="$1"
+    local funcion="$1" origen="$2" relativa="$3"
     preparar_raid
+    if [[ "$RAID" == si ]]; then
+        emitir "DESTINO 1.º $origen → RAID de la PC: $RAID_RESPALDOS/$relativa"
+        emitir "DESTINO 2.º $origen → servidor: $SERVIDOR_RESPALDOS/$relativa"
+    else
+        emitir "DESTINO $origen → $DESTINO:$SERVIDOR_RESPALDOS/$relativa"
+    fi
     if [[ "$RAID" == si ]]; then
         VIA=("${VIA_RAID[@]}")
         if ! "$funcion" "$RAID_DESTINO" " en el RAID"; then
@@ -375,7 +381,6 @@ linux)
     if source "$COMMON/Detectar-perfil-del-navegador.sh" >/dev/null 2>&1 && [[ -n "${PERFIL_LIBREWOLF:-}" ]]; then
         excluir_navegador=(--exclude=".config/librewolf/librewolf/$PERFIL_LIBREWOLF/storage/")
     fi
-    emitir "DESTINO $HOME → $DESTINO:$SERVIDOR_RESPALDOS/$carpeta"
     # --delete borra en el destino lo que ya no está acá (lo borrado y lo pisado va a
     # <carpeta>.anteriores/<fecha>); el filtro dice qué no copiar. --mkpath: en el RAID puede
     # faltar la carpeta del usuario (en el servidor ya existe).
@@ -386,7 +391,7 @@ linux)
             "${excluir_navegador[@]}" \
             "$HOME/" "$1/$carpeta/"
     }
-    en_los_dos copias_linux
+    en_los_dos copias_linux "$HOME" "$carpeta"
     contar "$HOME/.config/Manager/Contador_Respaldos.conf"
     revisar_anteriores "$SERVIDOR_RESPALDOS/$carpeta.anteriores"
     apagar_pc_si_corresponde
@@ -477,7 +482,6 @@ carina)
             || error "No se pudo montar la partición de Windows."
     fi
     RUTA="$SERVIDOR_RESPALDOS/carina/Windows"
-    emitir "DESTINO Windows de Carina → $DESTINO:$RUTA"
     # 1) La carpeta de usuario de Carina en Windows  2) La carpeta del programa S.I.Ap
     # S.I.Ap va adentro de «Trabajo de Carina»: la primera copia no la toca (--exclude), si no su
     # --delete la borraba y la segunda la volvía a copiar entera (y ahora iría toda a «anteriores»).
@@ -490,7 +494,7 @@ carina)
         copiar "Respaldando S.I.Ap$2" --delete --mkpath "${ANTERIORES_RSYNC[@]}" \
             "$ORIGEN/Program Files (x86)/S.I.Ap/" "$1/carina/Windows/Trabajo de Carina/S.I.Ap/"
     }
-    en_los_dos copias_carina
+    en_los_dos copias_carina "Windows de Carina" carina/Windows
     contar "$HOME/.config/Manager/Contador_Respaldos_Carina.conf"
     revisar_anteriores "$RUTA/Trabajo de Carina.anteriores"
     apagar_pc_si_corresponde
@@ -511,7 +515,6 @@ minecraft)
             exit 4
         fi
     fi
-    emitir "DESTINO $MINECRAFT_DIR → $DESTINO:$SERVIDOR_RESPALDOS/sebastian/Minecraft"
     # No copia lo que Paper vuelve a descargar solo (cache, libraries, versions) ni los logs.
     # Lo borrado o pisado va a sebastian/Minecraft.anteriores/<fecha>
     copias_minecraft() {
@@ -520,7 +523,7 @@ minecraft)
             --exclude="cache/" --exclude="libraries/" --exclude="versions/" --exclude="logs/" \
             "$MINECRAFT_DIR/" "$1/sebastian/Minecraft/"
     }
-    en_los_dos copias_minecraft
+    en_los_dos copias_minecraft "$MINECRAFT_DIR" sebastian/Minecraft
     revisar_anteriores "$SERVIDOR_RESPALDOS/sebastian/Minecraft.anteriores"
     apagar_pc_si_corresponde
     ultimo_mensaje="Respaldo de Minecraft completado.$anteriores_mensaje"

@@ -3,6 +3,12 @@
 Lo que cambió en cada versión. El Manager lo muestra la primera vez que se abre una versión nueva y siempre
 desde el botón del regalito. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 4.20.1 (12/12/2026)
+- En los respaldos, la lista de destinos sigue el orden en que se copia: primero el RAID de la PC de Sebastián
+  y después el servidor. Antes aparecía primero el servidor.
+- [Sebastián] Desde otro equipo la copia al RAID entra igual por la IP del servidor (192.168.100.14), que la pasa
+  a la PC con rsync-al-raid.sh: por eso esa IP sigue apareciendo en la conexión.
+
 ## 4.20.0 (12/12/2026)
 - Los respaldos (Respaldo-Linux, el trabajo de Carina y Minecraft) se guardan ahora en dos lugares: primero
   en el RAID de la PC de Sebastián y después en el servidor, como siempre. Si la PC está apagada o en reposo,
