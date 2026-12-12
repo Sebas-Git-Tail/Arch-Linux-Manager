@@ -5,7 +5,7 @@
 # Datos del paquete: nombre, versión del programa (pkgver) y número de compilación
 # de esa misma versión (pkgrel)
 pkgname=Arch-Linux-Manager
-pkgver=4.20.1
+pkgver=4.21.0
 pkgrel=1
 pkgdesc="A useful set of GUI scripts for Arch Linux"
 # Ya no es «any»: la ventana Qt (gui/) se compila para cada procesador
@@ -68,14 +68,18 @@ optdepends=(
 # Nombre que este paquete «provee» para pacman
 provides=(Arch-Linux-Manager)
 
+# Lo que corre pacman al instalar o actualizar: agrega al llavero la clave con la que se firma el repo propio
+install=Arch-Linux-Manager.install
+
 # Archivos que makepkg copia a src/ antes de empaquetar (nombre::ruta de origen)
 source=(
     "Arch-Linux-Manager.sh::$startdir/Arch-Linux-Manager.sh"
     "Arch-Linux-Manager.desktop::$startdir/Arch-Linux-Manager.desktop"
+    "repo-clave.pgp::$startdir/repo-clave.pgp"
 )
 
 # SKIP = no se verifica la suma de comprobación (son archivos locales)
-sha256sums=('SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP')
 
 # Compila la ventana Qt (los .ui de Qt Designer los convierte CMake solo).
 # La compilación queda en src/build-gui, que «makepkg -c» también borra.
@@ -128,6 +132,9 @@ EOF
 
     # Le da permiso de ejecución al comando
     chmod 755 "$pkgdir/usr/bin/Arch-Linux-Manager"
+
+    # Clave pública del repo propio (la agrega Arch-Linux-Manager.install al llavero de pacman)
+    install -Dm644 "$srcdir/repo-clave.pgp" "$appdir/repo-clave.pgp"
 
     # Menú de KDE Plasma
     # El .desktop es lo que hace que aparezca en el menú de aplicaciones

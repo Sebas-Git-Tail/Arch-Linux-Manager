@@ -3,6 +3,14 @@
 Lo que cambió en cada versión. El Manager lo muestra la primera vez que se abre una versión nueva y siempre
 desde el botón del regalito. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 4.21.0 (12/12/2026)
+- Preparación para que las actualizaciones de las apps de Sebastián vengan firmadas: así la computadora puede
+  comprobar que lo que instala es realmente de él y nadie lo cambió en el camino. No cambia nada de cómo se usa.
+- [Sebastián] El paquete trae la clave del repo (`repo-clave.pgp`, huella A73E…F786) y `Arch-Linux-Manager.install`
+  la agrega al llavero de pacman (`pacman-key --add` + `--lsign-key`). Cuando pacman ya bajó la firma de la base
+  (`/var/lib/pacman/sync/Arch-Linux-Manager.db.sig`), pasa el `SigLevel` del repo a `Required`. La firma se activa en el
+  servidor con `Repo/Scripts/firmar-repo.sh activar`, cuando todos los equipos tengan esta versión.
+
 ## 4.20.1 (12/12/2026)
 - En los respaldos, la lista de destinos sigue el orden en que se copia: primero el RAID de la PC de Sebastián
   y después el servidor. Antes aparecía primero el servidor.

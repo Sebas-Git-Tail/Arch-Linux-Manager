@@ -1,0 +1,35 @@
+# Lo corre pacman al instalar o actualizar Arch-Linux-Manager (install= en el PKGBUILD), como root.
+#
+# El repo propio de pacman (…/Repo) se firma con la clave «Repo Arch-Linux-Manager (Sebastián)»
+# (Repo/Scripts/firmar-repo.sh en el servidor). Para que pacman acepte esas firmas, la clave tiene que estar en su
+# llavero y marcada como de confianza: se agrega acá, así llega sola a todos los equipos con la actualización.
+# Una vez que el repo está firmado (pacman bajó la firma de la base), su SigLevel pasa a Required: sin eso,
+# «Optional» aceptaría también un paquete sin firma.
+#
+# ALM_RAIZ solo existe en tests/correr.sh, para probarlo en una carpeta temporal.
+
+_ALM_HUELLA=A73E17C8D01C05A3FB027C39A52E2A23495AF786
+
+_alm_clave_repo() {
+    local raiz=${ALM_RAIZ:-}
+    if ! pacman-key --add "$raiz/usr/share/Arch-Linux-Manager/repo-clave.pgp" >/dev/null 2>&1 ||
+        ! pacman-key --lsign-key "$_ALM_HUELLA" >/dev/null 2>&1; then
+        echo "Arch-Linux-Manager: no se pudo agregar la clave del repo propio (¿falta «pacman-key --init»?)."
+        return 0
+    fi
+    [[ -f $raiz/var/lib/pacman/sync/Arch-Linux-Manager.db.sig ]] || return 0
+    local conf=$raiz/etc/pacman.conf
+    awk '/^\[/ { s = ($0 == "[Arch-Linux-Manager]") } s && /^SigLevel/ && $0 != "SigLevel = Required" { $0 = "SigLevel = Required"; c = 1 } 1
+         END { exit !c }' "$conf" > "$conf.alm" && cat "$conf.alm" > "$conf" &&
+        echo "Arch-Linux-Manager: el repo propio ahora exige firma (SigLevel = Required)."
+    rm -f "$conf.alm"
+    return 0
+}
+
+post_install() {
+    _alm_clave_repo
+}
+
+post_upgrade() {
+    _alm_clave_repo
+}

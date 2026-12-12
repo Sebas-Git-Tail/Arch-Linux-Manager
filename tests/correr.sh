@@ -1142,6 +1142,34 @@ else
     echo "  (sin rsync: se saltean)"
 fi
 
+echo "Arch-Linux-Manager.install (clave del repo)"
+INS="$TMP/install"; mkdir -p "$INS/raiz/etc" "$INS/raiz/var/lib/pacman/sync" "$INS/bin"
+cat > "$INS/bin/pacman-key" <<'EOF'
+#!/bin/bash
+echo "$*" >> "$INS_LOG"
+[[ -z ${PACMAN_KEY_FALLA:-} ]]
+EOF
+chmod +x "$INS/bin/pacman-key"
+conf_prueba() { printf '[core]\nSigLevel = Optional\nInclude = x\n\n[Arch-Linux-Manager]\nSigLevel = Optional TrustAll\nServer = https://a/Repo\n' > "$INS/raiz/etc/pacman.conf"; }
+INSTALAR() { INS_LOG="$INS/log" ALM_RAIZ="$INS/raiz" PATH="$INS/bin:$PATH" bash -c 'source "$1"; post_upgrade' _ "$RAIZ/Arch-Linux-Manager.install"; }
+huella=$(gpg --show-keys --with-colons "$RAIZ/repo-clave.pgp" 2>/dev/null | awk -F: '/^fpr/ { print $10; exit }')
+igual "la clave del paquete es la del repo" "$huella" "$(sed -n 's/^_ALM_HUELLA=//p' "$RAIZ/Arch-Linux-Manager.install")"
+conf_prueba; rm -f "$INS/log"; INSTALAR >/dev/null
+igual "agrega la clave y la marca de confianza" "$(sed "s|$INS/raiz||" "$INS/log" | tr '\n' '|')" \
+    "--add /usr/share/Arch-Linux-Manager/repo-clave.pgp|--lsign-key A73E17C8D01C05A3FB027C39A52E2A23495AF786|"
+igual "sin la firma de la base no toca pacman.conf" "$(grep -c 'Optional' "$INS/raiz/etc/pacman.conf")" "2"
+touch "$INS/raiz/var/lib/pacman/sync/Arch-Linux-Manager.db.sig"
+salida=$(INSTALAR)
+igual "con el repo firmado pasa a Required solo en su sección" \
+    "$(grep '^SigLevel' "$INS/raiz/etc/pacman.conf" | tr '\n' '|')" "SigLevel = Optional|SigLevel = Required|"
+grep -q 'exige firma' <<< "$salida" && ok "avisa el cambio a Required" || mal "aviso Required" "$salida"
+salida=$(INSTALAR)
+igual "si ya estaba en Required no dice nada" "$salida" ""
+conf_prueba; salida=$(PACMAN_KEY_FALLA=1 INSTALAR); codigo=$?
+igual "si pacman-key falla, avisa sin cortar la actualización ni tocar pacman.conf" \
+    "$codigo|$(grep -c 'Optional' "$INS/raiz/etc/pacman.conf")|$(grep -c 'no se pudo agregar' <<< "$salida")" "0|2|1"
+[[ ! -e "$INS/raiz/etc/pacman.conf.alm" ]] && ok "no deja archivos temporales" || mal "quedó pacman.conf.alm"
+
 echo
 if (( fallas == 0 )); then
     echo "Todas bien ($pruebas pruebas)."
