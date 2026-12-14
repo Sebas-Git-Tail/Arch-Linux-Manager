@@ -1,7 +1,9 @@
 // Página de un respaldo (Respaldo-Linux, Restauración, trabajo de Carina o Minecraft).
 // Es la misma página con distintos tipos, porque todos usan Logica/Respaldo.sh. Solo es
 // la interfaz: le pasa la contraseña por la entrada estándar y lee su avance, una línea
-// por evento (AVISO, DESTINO, ETAPA, ARCHIVO, PROGRESO, ENCENDIDOS, CONTADOR, LISTO, ERROR).
+// por evento (AVISO, DESTINO, ETAPA, ARCHIVO, PROGRESO, ENCENDIDOS, CONTADOR, WEBDAV, LISTO, ERROR).
+// Desde la 4.22.0 la contraseña es opcional: cada equipo entra con su propia clave (Common/Claves.sh)
+// y la contraseña solo hace falta si el script la pide (códigos 8 y 9).
 
 #pragma once
 
@@ -41,7 +43,8 @@ private slots:
 
 private:
     // Lo que está corriendo: un respaldo, una restauración o la búsqueda de copias anteriores
-    enum class Operacion { Respaldo, Restauracion, Anteriores };
+    // (Webdav: pedir la dirección para ver el respaldo en Dolphin)
+    enum class Operacion { Respaldo, Restauracion, Anteriores, Webdav };
 
     void iniciar(Operacion cual, const QStringList &argumentosScript);
     bool tomarContrasena();
@@ -51,6 +54,7 @@ private:
     void elegirRuta(bool carpeta);
     void buscarAnteriores();
     void restaurarElegido();
+    void verEnDolphin();
     void procesarEvento(const QString &linea);
     void anotar(const QString &texto);
     void habilitarFormulario(bool habilitado);
@@ -74,4 +78,5 @@ private:
     QComboBox *comboDesde = nullptr;          // «actual» o la fecha de una copia anterior
     QPushButton *botonBuscarAnteriores = nullptr;
     QPushButton *botonRestaurar = nullptr;
+    QPushButton *botonDolphin = nullptr;
 };

@@ -3,6 +3,24 @@
 Lo que cambió en cada versión. El Manager lo muestra la primera vez que se abre una versión nueva y siempre
 desde el botón del regalito. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 4.22.0 (13/12/2026)
+- Los respaldos ya no piden la contraseña del servidor: cada computadora tiene su propia llave, que solo sirve
+  para guardar y traer SUS respaldos (no puede ver ni tocar nada más del servidor). La llave se crea sola la
+  primera vez que respaldás.
+- Si esta computadora ya hacía respaldos, la primera vez te va a pedir la contraseña una sola vez más, para
+  confirmar que es la misma. Después, nunca más.
+- Si cambiás el nombre de usuario o la computadora, los respaldos se frenan hasta que le avises a Sebastián: así
+  nunca se mezclan los respaldos de dos equipos.
+- Botón nuevo «Ver en Dolphin» en Respaldo-Linux: abre tu respaldo para mirarlo y copiar archivos sueltos, sin
+  poder cambiar ni borrar nada del servidor.
+- [Sebastián] Clave ed25519 en `~/.config/Manager/respaldo/clave` (`Common/Claves.sh`). Alta automática por
+  `POST /respaldo-alta/` (solo casa y Tailscale) → `respaldo-equipos.py procesar-altas`; carpeta ocupada o misma
+  MAC queda pendiente (`respaldo-equipos.py aprobar ID`, o la contraseña del usuario la aprueba en el momento).
+  En el servidor la clave solo corre `respaldo-equipos.py puerta ID`: rrsync encerrado en la carpeta madre, solo
+  la carpeta del equipo y su `.anteriores` (que solo se lee), `--backup-dir` obligatorio con fecha de hoy. El RAID
+  va por la puerta (`raid TIPO` → `~/.local/bin/rrsync-raid` en la PC). Códigos nuevos: 7 carpeta distinta, 8
+  pendiente, 9 hace falta la contraseña. Dolphin: `respaldo-webdav.py` en el 8090, solo lectura.
+
 ## 4.21.0 (12/12/2026)
 - Preparación para que las actualizaciones de las apps de Sebastián vengan firmadas: así la computadora puede
   comprobar que lo que instala es realmente de él y nadie lo cambió en el camino. No cambia nada de cómo se usa.

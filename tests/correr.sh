@@ -103,8 +103,11 @@ done
 echo "Respaldo.sh"
 salida=$(bash "$LOGICA/Respaldo.sh" cualquiera < /dev/null); codigo=$?
 igual "tipo desconocido sale con 2" "$codigo" "2"
+# Sin servidor a la vista (ningún puerto «abierto»): desde la 4.22.0 la contraseña puede ir vacía (el equipo usa
+# su clave), así que lo primero que falla es encontrar el servidor. SERVIDOR_PRUEBA_PUERTOS vacía = no toca la red.
+export SERVIDOR_PRUEBA_PUERTOS=""
 salida=$(echo "" | bash "$LOGICA/Respaldo.sh" linux); codigo=$?
-igual "sin contraseña sale con 3" "$codigo" "3"
+igual "sin servidor sale con 2" "$codigo" "2"
 historial="$XDG_DATA_HOME/Arch-Linux-Manager/historial-respaldos.tsv"
 if [[ -f "$historial" ]]; then
     # (con IFS=tab, read juntaría los campos vacíos: se separa con awk)
@@ -112,7 +115,7 @@ if [[ -f "$historial" ]]; then
     fecha=$(campo 1); tipo=$(campo 2); resultado=$(campo 3); segundos=$(campo 4); transferido=$(campo 5); mensaje=$(campo 6)
     igual "el historial anota el tipo" "$tipo" "linux"
     igual "el historial anota el resultado" "$resultado" "error"
-    igual "el historial anota el mensaje" "$mensaje" "Contraseña incorrecta."
+    igual "el historial anota el mensaje" "$mensaje" "No se encontró el servidor de Respaldos/Restauración (ni en la red de casa ni por Tailscale)."
     [[ "$fecha" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] && ok "fecha ISO" || mal "fecha ISO" "$fecha"
     [[ "$segundos" =~ ^[0-9]+$ ]] && ok "duración en segundos" || mal "duración" "$segundos"
     : "$transferido"
@@ -1016,7 +1019,10 @@ SH
 [[ "${RAID_FALLA:-}" == 1 ]] && { echo "rsync-al-raid: el RAID de la PC no está montado" >&2; exit 12; }
 exec rsync "$@"
 SH
-    chmod +x "$FR/sshpass" "$FR/ssh" "$FR/prender" "$FR/apagar" "$FR/rsync-raid"
+    # curl falso: el alta automática de la clave del equipo no contesta (estas pruebas son del modo con
+    # contraseña; la clave tiene las suyas más abajo). Así nunca sale nada a la red.
+    printf '#!/bin/bash\nexit 7\n' > "$FR/curl"
+    chmod +x "$FR/sshpass" "$FR/ssh" "$FR/prender" "$FR/apagar" "$FR/rsync-raid" "$FR/curl"
     RAIDF="$TMP/raid"
     printf '{"version": 1, "respaldos": "%s", "raid_respaldos": "%s", "pc_prender": "%s", "pc_apagar": "%s", "rsync_raid": "%s"}\n' \
         "$SRV" "$RAIDF" "$FR/prender" "$FR/apagar" "$FR/rsync-raid" > "$cache"
@@ -1141,6 +1147,62 @@ SH
 else
     echo "  (sin rsync: se saltean)"
 fi
+
+echo "Respaldo.sh con la clave del equipo (Common/Claves.sh; puerta del servidor falsa)"
+# ssh falso: con «-i» hace de puerta (contesta según PUERTA_ESTADO y anota lo pedido); sin clave no entra.
+# curl falso: el alta automática contesta ALTA_RESPUESTA (vacía = el servidor no contesta).
+FC="$TMP/clave-falsa"; HC="$TMP/home-clave"; mkdir -p "$FC" "$HC"
+cat > "$FC/ssh" <<'SH'
+#!/bin/bash
+clave=no
+while (( $# )); do case "$1" in -i) clave=si; shift 2 ;; -o|-p|-l|-F) shift 2 ;; -*) shift ;; *) shift; break ;; esac; done
+[[ "$clave" == si ]] || exit 255
+echo "$*" >> "$(dirname "$0")/pedidos.log"
+case "$*" in
+    estado) [[ -n "${PUERTA_ESTADO:-}" ]] || { echo "Permission denied (publickey)." >&2; exit 255; }
+            printf 'ESTADO %s\nEQUIPO linux-prueba-1234\n' "$PUERTA_ESTADO"
+            [[ -n "${PUERTA_CARPETA:-}" ]] && echo "CARPETA linux $PUERTA_CARPETA"
+            [[ "$PUERTA_ESTADO" == pendiente ]] && echo "MOTIVO la carpeta ya existe"
+            exit 0 ;;
+    "anteriores linux") printf 'ANTERIOR 2026-12-01_10-00 3\nFIN\n' ;;
+    webdav) echo "WEBDAV linux-prueba-1234 0123456789abcdef0123456789abcdef" ;;
+    *) exit 2 ;;
+esac
+SH
+cat > "$FC/curl" <<'SH'
+#!/bin/bash
+cat > "$(dirname "$0")/alta.json"
+[[ -n "${ALTA_RESPUESTA:-}" ]] || exit 7
+printf '%b\n' "$ALTA_RESPUESTA"
+SH
+chmod +x "$FC/ssh" "$FC/curl"
+CL() { printf '%s\n' "${CONTRA:-}" | HOME="$HC" PATH="$FC:$PATH" SERVIDOR_PRUEBA_PUERTOS="192.168.100.14:22" \
+           MANAGER_MAC_PRUEBA="aa:bb:cc:dd:ee:ff" bash "$LOGICA/Respaldo.sh" "$@"; }
+U=$(whoami)
+salida=$(PUERTA_ESTADO=activo PUERTA_CARPETA="$U/Linux" CL anteriores); codigo=$?
+igual "con la clave aprobada: sin contraseña" "$codigo|$(grep '^ANTERIOR ' <<< "$salida")" "0|ANTERIOR 2026-12-01_10-00 3"
+[[ -s "$HC/.config/Manager/respaldo/clave" && "$(stat -c %a "$HC/.config/Manager/respaldo")" == 700 ]] && ok "genera la clave en ~/.config/Manager/respaldo (700)" || mal "clave del equipo"
+salida=$(PUERTA_ESTADO=activo PUERTA_CARPETA="$U/Linux" CL webdav); codigo=$?
+igual "webdav: dirección para Dolphin" "$codigo|$(grep '^WEBDAV' <<< "$salida")" "0|WEBDAV webdav://linux-prueba-1234:0123456789abcdef0123456789abcdef@192.168.100.14:8090/"
+salida=$(PUERTA_ESTADO=activo PUERTA_CARPETA="$U/Otra" CL anteriores); codigo=$?
+igual "carpeta del servidor distinta: sale con 7" "$codigo" "7"
+grep -q "Avisale a Sebastián" <<< "$salida" && ok "dice que hay que avisarle a Sebastián" || mal "mensaje de carpeta distinta" "$salida"
+salida=$(PUERTA_ESTADO=pendiente PUERTA_CARPETA="$U/Linux" CL anteriores); codigo=$?
+igual "pendiente y sin contraseña: sale con 8" "$codigo" "8"
+rm -f "$FC/alta.json"
+salida=$(ALTA_RESPUESTA='ESTADO activo\nEQUIPO linux-prueba-1234\nCARPETA linux '"$U/Linux" CL anteriores); codigo=$?
+igual "sin alta: se da de alta sola y sigue con la clave" "$codigo|$(grep -c '^ANTERIOR ' <<< "$salida")" "0|1"
+python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["plataforma"] == "linux" and d["carpetas"] == {"linux": sys.argv[2]}
+assert d["clave"].startswith("ssh-ed25519 ") and len(d["clave"].split()) == 2
+assert "mac:aa:bb:cc:dd:ee:ff" in d["huellas"]
+' "$FC/alta.json" "$U/Linux" 2>/dev/null && ok "el pedido de alta lleva la clave pública, la carpeta y la MAC" || mal "pedido de alta" "$(cat "$FC/alta.json" 2>/dev/null)"
+grep -q 'PRIVATE' "$FC/alta.json" && mal "el alta mandó la clave privada" || ok "nunca manda la clave privada"
+salida=$(CL anteriores); codigo=$?
+igual "sin clave usable ni contraseña: sale con 9" "$codigo" "9"
+igual "escapar_comodines" "$(bash -c 'source "$1"; escapar_comodines "foto [1]*?.jpg"' _ "$COMMON/Claves.sh")" "foto [[]1[]][*][?].jpg"
 
 echo "Arch-Linux-Manager.install (clave del repo)"
 INS="$TMP/install"; mkdir -p "$INS/raiz/etc" "$INS/raiz/var/lib/pacman/sync" "$INS/bin"

@@ -5,6 +5,8 @@
 #include <QButtonGroup>
 #include <QComboBox>
 #include <QDateTime>
+#include <QDesktopServices>
+#include <QUrl>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -202,20 +204,25 @@ void PaginaRespaldo::armarRestaurar()
     comboDesde->addItem(tr("La copia actual (el último respaldo)"), QStringLiteral("actual"));
     comboDesde->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     botonBuscarAnteriores = new QPushButton(tr("Buscar copias anteriores"), desde);
-    botonBuscarAnteriores->setToolTip(tr("Cada respaldo guarda 30 días lo que borró o cambió en el servidor. "
-                                         "Usa la contraseña de arriba."));
+    botonBuscarAnteriores->setToolTip(tr("Cada respaldo guarda 30 días lo que borró o cambió en el servidor."));
     filaDesde->addWidget(comboDesde, 1);
     filaDesde->addWidget(botonBuscarAnteriores);
     formulario->addRow(tr("Desde:"), desde);
 
     botonRestaurar = new QPushButton(QIcon::fromTheme(QStringLiteral("document-revert")), tr("Restaurar…"), grupoRestaurar);
+    // Ver el respaldo en Dolphin, sin traer nada (solo lectura, por WebDAV)
+    botonDolphin = new QPushButton(QIcon::fromTheme(QStringLiteral("system-file-manager")), tr("Ver en Dolphin"), grupoRestaurar);
+    botonDolphin->setToolTip(tr("Abre el respaldo de este equipo en Dolphin, en solo lectura: podés mirar y copiar "
+                                "archivos sueltos, pero no cambiar ni borrar nada del servidor."));
     auto *filaBoton = new QHBoxLayout;
+    filaBoton->addWidget(botonDolphin);
     filaBoton->addStretch();
     filaBoton->addWidget(botonRestaurar);
     formulario->addRow(filaBoton);
 
     connect(botonBuscarAnteriores, &QPushButton::clicked, this, &PaginaRespaldo::buscarAnteriores);
     connect(botonRestaurar, &QPushButton::clicked, this, &PaginaRespaldo::restaurarElegido);
+    connect(botonDolphin, &QPushButton::clicked, this, &PaginaRespaldo::verEnDolphin);
 
     // Debajo de los botones del respaldo
     auto *principal = qobject_cast<QBoxLayout *>(layout());
@@ -240,16 +247,19 @@ void PaginaRespaldo::elegirRuta(bool carpeta)
     editRuta->setText(relativa);
 }
 
-// La contraseña escrita (o un aviso si falta)
+// La contraseña escrita. Desde la 4.22.0 puede ir vacía: el equipo entra con su propia clave y
+// Respaldo.sh la pide (códigos 8 y 9) solo si hace falta.
 bool PaginaRespaldo::tomarContrasena()
 {
     contrasena = ui->editContrasena->text();
-    if (contrasena.isEmpty()) {
-        tema::mostrarEstado(ui->etiquetaEstado, tr("Escribí la contraseña SSH del servidor."));
-        ui->editContrasena->setFocus();
-        return false;
-    }
     return true;
+}
+
+void PaginaRespaldo::verEnDolphin()
+{
+    if (ocupada() || !tomarContrasena())
+        return;
+    iniciar(Operacion::Webdav, {QStringLiteral("webdav")});
 }
 
 void PaginaRespaldo::buscarAnteriores()
@@ -335,7 +345,7 @@ void PaginaRespaldo::iniciar(Operacion cual, const QStringList &argumentosScript
     operacion = cual;
     // No queda escrita en la ventana. Buscar las copias anteriores es solo una consulta: ahí se
     // deja, así se puede restaurar enseguida sin volver a escribirla
-    if (cual != Operacion::Anteriores)
+    if (cual != Operacion::Anteriores && cual != Operacion::Webdav)
         ui->editContrasena->clear();
 
     cancelado = false;
@@ -407,6 +417,14 @@ void PaginaRespaldo::procesarEvento(const QString &linea)
         comboDesde->insertItem(1, tr("Copia anterior del %1 (%n archivo(s) que ese respaldo borró o cambió)", nullptr, archivos)
                                       .arg(cuando.isValid() ? QLocale().toString(cuando, QLocale::ShortFormat) : fecha),
                                fecha);
+    } else if (evento == u"WEBDAV") {
+        // webdav://equipo:contraseña@servidor:8090/ (solo lectura). La contraseña no se muestra.
+        const QUrl url(resto);
+        if (url.scheme() == u"webdav") {
+            if (!QProcess::startDetached(QStringLiteral("dolphin"), {QStringLiteral("--new-window"), url.toString()}))
+                QDesktopServices::openUrl(url);
+            anotar(tr("Respaldo abierto en Dolphin (solo lectura): %1").arg(url.toString(QUrl::RemovePassword)));
+        }
     } else if (evento == u"ANTERIORES" || evento == u"GUARDADOS") {
         // (los explica el AVISO que viene con cada uno)
     } else if (evento == u"CONTADOR") {
@@ -439,12 +457,15 @@ void PaginaRespaldo::terminoProceso(int codigo, QProcess::ExitStatus estado)
         tema::mostrarEstado(ui->etiquetaEstado, tr("Respaldo cancelado."));
     } else if (cancelado || estado == QProcess::CrashExit) {
         tema::mostrarEstado(ui->etiquetaEstado, operacion == Operacion::Restauracion ? tr("Restauración cancelada.")
-                                              : operacion == Operacion::Anteriores ? tr("Búsqueda cancelada.")
-                                                                                    : tr("Respaldo cancelado."));
+                                              : operacion == Operacion::Anteriores || operacion == Operacion::Webdav
+                                                    ? tr("Búsqueda cancelada.")
+                                                    : tr("Respaldo cancelado."));
     } else if (codigo == 0) {
         ui->barraProgreso->setValue(100);
         tema::mostrarEstado(ui->etiquetaEstado, mensajeFinal, tema::Estado::Ok);
-        if (operacion == Operacion::Anteriores) {
+        if (operacion == Operacion::Webdav) {
+            ui->barraProgreso->hide();
+        } else if (operacion == Operacion::Anteriores) {
             ui->barraProgreso->hide();
             if (comboDesde->count() > 1)
                 comboDesde->setCurrentIndex(1);     // la más nueva, para no tener que buscarla
@@ -459,9 +480,20 @@ void PaginaRespaldo::terminoProceso(int codigo, QProcess::ExitStatus estado)
         ui->barraProgreso->hide();
         tema::mostrarEstado(ui->etiquetaEstado, tr("Contraseña incorrecta, volvé a escribirla."), tema::Estado::Error);
         ui->editContrasena->setFocus();
+    } else if (codigo == 7) {
+        // La carpeta del servidor no es la de este equipo (cambió el usuario o el equipo): no se hace nada
+        ui->barraProgreso->hide();
+        tema::mostrarEstado(ui->etiquetaEstado, mensajeFinal, tema::Estado::Error);
+        QMessageBox::warning(this, windowTitle(), mensajeFinal);
+    } else if (codigo == 8 || codigo == 9) {
+        // El equipo espera la aprobación de Sebastián (8) o no pudo usar su clave (9): con la contraseña sigue
+        ui->barraProgreso->hide();
+        tema::mostrarEstado(ui->etiquetaEstado, mensajeFinal, tema::Estado::Error);
+        ui->editContrasena->setFocus();
     } else {
         const QString falla = operacion == Operacion::Restauracion ? tr("La restauración falló.")
                             : operacion == Operacion::Anteriores ? tr("No se pudieron buscar las copias anteriores.")
+                            : operacion == Operacion::Webdav     ? tr("No se pudo abrir el respaldo en Dolphin.")
                                                                   : tr("El respaldo falló.");
         tema::mostrarEstado(ui->etiquetaEstado, (mensajeFinal.isEmpty() ? falla : mensajeFinal), tema::Estado::Error);
     }

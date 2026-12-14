@@ -10,6 +10,7 @@
 #             minecraft    servidores de Minecraft → RAID de la PC y servidor
 #             (lo del RAID, en la sección «RAID de la PC principal», más abajo)
 #             anteriores   lista las copias anteriores del respaldo de esta PC (eventos ANTERIOR)
+#             webdav       dirección para ver el respaldo desde Dolphin, solo lectura (evento WEBDAV)
 #   --forzar        (minecraft) respalda aunque haya servidores encendidos
 #   --ruta RUTA     (restauracion) trae solo esa carpeta o archivo, relativa a tu carpeta personal
 #                   (ej.: Documentos/Facturas). Sin --ruta se trae todo.
@@ -23,8 +24,14 @@
 # que --delete no toca porque está afuera del destino. Al terminar se borran las de más de 30 días.
 # La restauración nunca borra nada en esta PC: sin --delete, y lo que reemplaza queda guardado en
 # ~/.local/share/Arch-Linux-Manager/antes-de-restaurar/<fecha>/.
-# La contraseña SSH se lee de la primera línea de la entrada estándar: así nunca aparece
-# en la lista de procesos ni en el historial.
+#
+# Clave de este equipo (desde la 4.22.0, ver Common/Claves.sh): cada equipo entra al servidor con su propia
+# clave, que solo sirve para SUS respaldos. La contraseña de la cuenta queda como plan B: hace falta una sola
+# vez si el alta automática queda pendiente (equipo que ya respaldaba, o reinstalado), o si la clave no se puede
+# usar. La contraseña (puede ir vacía) se lee de la primera línea de la entrada estándar: así nunca aparece en
+# la lista de procesos ni en el historial.
+# Con la clave, el servidor encierra cada rsync en la carpeta madre del respaldo (rrsync): los destinos van
+# relativos a ella («servidor:/Linux/») y --backup-dir también («Linux.anteriores/<fecha>»).
 #
 # Eventos (stdout, uno por línea):
 #   AVISO <texto>         información para mostrar
@@ -38,12 +45,16 @@
 #                         en «anteriores» (después de uno exitoso)
 #   ANTERIOR <fecha> <n>  (anteriores) una copia anterior y cuántos archivos tiene
 #   GUARDADOS <n> <ruta>  (restauracion) archivos de esta PC que se reemplazaron y dónde quedaron
+#   WEBDAV <url>          (webdav) webdav://equipo:contraseña@servidor:8090/ para abrir con Dolphin
 #   LISTO <texto>         terminó bien
 #   ERROR <texto>         no se pudo (termina)
 #
 # Código de salida: 0 bien, 1 rsync falló, 2 error (uso, servidor, montaje),
 # 3 contraseña incorrecta, 4 hay servidores de Minecraft encendidos (usar --forzar),
-# 6 la huella del servidor no coincide (otro equipo contestó en su lugar).
+# 6 la huella del servidor no coincide (otro equipo contestó en su lugar),
+# 7 el servidor tiene otra carpeta para este equipo (cambió el usuario o el equipo: avisarle a Sebastián),
+# 8 el alta del equipo espera que Sebastián la apruebe (con la contraseña se aprueba en el momento),
+# 9 hace falta la contraseña (no se pudo usar la clave del equipo).
 #
 # Historial: cada intento (bien, con error o cancelado) se anota en
 # ~/.local/share/Arch-Linux-Manager/historial-respaldos.tsv, una línea por respaldo:
@@ -68,8 +79,8 @@ while (( $# )); do
     shift
 done
 case "$tipo" in
-    linux|restauracion|carina|minecraft|anteriores) ;;
-    *) error "Uso: Respaldo.sh linux|restauracion|carina|minecraft|anteriores [--forzar] [--ruta RUTA] [--desde FECHA]" ;;
+    linux|restauracion|carina|minecraft|anteriores|webdav) ;;
+    *) error "Uso: Respaldo.sh linux|restauracion|carina|minecraft|anteriores|webdav [--forzar] [--ruta RUTA] [--desde FECHA]" ;;
 esac
 # La fecha de una copia anterior tiene un formato fijo (es el nombre de su carpeta en el servidor)
 [[ "$desde" == actual || "$desde" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}$ ]] \
@@ -95,7 +106,7 @@ anotar_historial() {
     # Minecraft con servidores encendidos (4) no es un intento: la ventana pregunta y repite.
     # Listar las copias anteriores tampoco es un respaldo.
     (( codigo == 4 )) && return
-    [[ "$tipo" == anteriores ]] && return
+    [[ "$tipo" == anteriores || "$tipo" == webdav ]] && return
     if [[ "$cancelado" == si ]]; then resultado=cancelado
     elif (( codigo == 0 )); then resultado=ok
     else resultado=error
@@ -118,10 +129,11 @@ COMMON="${COMMON:-$(dirname "$(realpath "$0")")/../Common}"
 source "$COMMON/Servidor.sh"   # usuario, carpeta de respaldos, IPs, SSH_HUELLAS_SERVIDOR y responde()
 source "$COMMON/Equipo.sh"     # es_maquina_... (elegido a mano o por la MAC)
 
-# Contraseña SSH del servidor: se pide siempre (nada de claves SSH) y no se guarda en ningún
-# lado, ni siquiera como hash. La comprueba el propio servidor más abajo, antes de copiar nada.
+source "$COMMON/Claves.sh"     # clave de este equipo: preparar_acceso, ssh_clave…
+
+# Contraseña de la cuenta del servidor: plan B (puede venir vacía si el equipo ya tiene su clave). No se
+# guarda en ningún lado, ni siquiera como hash. Si hace falta, la comprueba el propio servidor más abajo.
 IFS= read -r password || password=""
-[[ -n "$password" ]] || error "Contraseña incorrecta." 3
 
 # Servidor: por la red de casa o, si no responde, por Tailscale
 elegir_destino || error "No se encontró el servidor de Respaldos/Restauración (ni en la red de casa ni por Tailscale)."
@@ -137,17 +149,52 @@ SERVIDOR="$SERVIDOR_USUARIO@$DESTINO"
 # ajena otro equipo podía hacerse pasar por el servidor y quedarse con la contraseña.
 SSH_OPCIONES="-o PubkeyAuthentication=no -o PreferredAuthentications=password $SSH_HUELLAS_SERVIDOR -o ConnectTimeout=10"
 
-# Se prueba la contraseña contra el servidor (sshpass devuelve 5 si es incorrecta)
-# shellcheck disable=SC2086
-salida_ssh=$(SSHPASS="$password" sshpass -e ssh $SSH_OPCIONES "$SERVIDOR" true 2>&1)
-case $? in
-    0) ;;
-    5) error "Contraseña incorrecta." 3 ;;
-    *) if [[ "$salida_ssh" == *"Host key verification failed"* || "$salida_ssh" == *"REMOTE HOST IDENTIFICATION HAS CHANGED"* ]]; then
-           error "La huella del servidor ($DESTINO) no es la esperada: no se mandó la contraseña. Si reinstalaste el servidor, hay que actualizar Common/known_hosts (Scripts/actualizar-huellas-ssh.sh) y publicar una versión nueva." 6
-       fi
-       error "No se pudo conectar con el servidor ($DESTINO). Revisá la conexión y volvé a intentarlo." 1 ;;
+# Carpeta del respaldo de esta PC en el servidor (la misma para respaldar y restaurar)
+carpeta_linux() {
+    local usuario
+    usuario=$(whoami)
+    if es_maquina_krocante; then
+        carpeta="Krocante";            emitir "AVISO MAC Krocante detectada"
+    elif es_maquina_instituto; then
+        carpeta="$usuario/Instituto";  emitir "AVISO MAC Instituto detectada"
+    else
+        carpeta="$usuario/Linux";      emitir "AVISO Ninguna MAC detectada"
+    fi
+}
+
+# Qué tipo de respaldo es (para la clave del equipo) y a qué carpeta de Respaldos va
+case "$tipo" in
+    linux|restauracion|anteriores|webdav) carpeta_linux; TIPO_ACCESO=linux; CARPETA_ACCESO="$carpeta" ;;
+    carina)    TIPO_ACCESO=carina;    CARPETA_ACCESO="carina/Windows/Trabajo de Carina" ;;
+    minecraft) TIPO_ACCESO=minecraft; CARPETA_ACCESO="sebastian/Minecraft" ;;
 esac
+preparar_acceso "$TIPO_ACCESO" "$CARPETA_ACCESO"     # MODO=clave o MODO=contrasena
+
+if [[ "$MODO" == contrasena ]]; then
+    # Se prueba la contraseña contra el servidor (sshpass devuelve 5 si es incorrecta)
+    # shellcheck disable=SC2086
+    salida_ssh=$(SSHPASS="$password" sshpass -e ssh $SSH_OPCIONES "$SERVIDOR" true 2>&1)
+    case $? in
+        0) ;;
+        5) error "Contraseña incorrecta." 3 ;;
+        *) if [[ "$salida_ssh" == *"Host key verification failed"* || "$salida_ssh" == *"REMOTE HOST IDENTIFICATION HAS CHANGED"* ]]; then
+               error "La huella del servidor ($DESTINO) no es la esperada: no se mandó la contraseña. Si reinstalaste el servidor, hay que actualizar Common/known_hosts (Scripts/actualizar-huellas-ssh.sh) y publicar una versión nueva." 6
+           fi
+           error "No se pudo conectar con el servidor ($DESTINO). Revisá la conexión y volvé a intentarlo." 1 ;;
+    esac
+fi
+
+# Dónde queda la carpeta del respaldo vista desde cada destino. Con la clave, el servidor encierra rsync en la
+# carpeta madre (para «sebastian/Linux», «sebastian/»): se escribe «servidor:/Linux». Con la contraseña, la ruta
+# completa. MADRE_ACCESO es la carpeta madre relativa a Respaldos («sebastian», o vacía para «Krocante»).
+NOMBRE_ACCESO="${CARPETA_ACCESO##*/}"
+MADRE_ACCESO=""
+[[ "$CARPETA_ACCESO" == */* ]] && MADRE_ACCESO="${CARPETA_ACCESO%/*}"
+if [[ "$MODO" == clave ]]; then
+    BASE_SERVIDOR="$SERVIDOR:"
+else
+    BASE_SERVIDOR="$SERVIDOR:$SERVIDOR_RESPALDOS${MADRE_ACCESO:+/$MADRE_ACCESO}"
+fi
 
 # Copia con rsync emitiendo ETAPA/ARCHIVO/PROGRESO. Devuelve el código de rsync.
 # Uso: copiar "Etapa" [opciones de rsync...] ORIGEN DESTINO
@@ -214,8 +261,13 @@ FECHA_ANTERIORES=$(date +%Y-%m-%d_%H-%M)
 # Deja las opciones en el arreglo ANTERIORES_RSYNC. Uso: anteriores_rsync NOMBRE_DESTINO [SUBCARPETA]
 # NOMBRE_DESTINO es la última carpeta del destino; con SUBCARPETA el destino es NOMBRE/SUBCARPETA
 # (S.I.Ap va adentro del trabajo de Carina) y sus copias van a NOMBRE.anteriores/<fecha>/SUBCARPETA.
+# ESTILO_ANTERIORES=rrsync (copias con la clave del equipo): el servidor toma --backup-dir desde la carpeta
+# madre, no desde el destino, y no acepta «..»: va «NOMBRE.anteriores/<fecha>[/SUBCARPETA]».
+ESTILO_ANTERIORES=relativo
 anteriores_rsync() {
-    if [[ -n "${2:-}" ]]; then
+    if [[ "$ESTILO_ANTERIORES" == rrsync ]]; then
+        ANTERIORES_RSYNC=(--backup "--backup-dir=$1.anteriores/$FECHA_ANTERIORES${2:+/$2}")
+    elif [[ -n "${2:-}" ]]; then
         ANTERIORES_RSYNC=(--backup "--backup-dir=../../$1.anteriores/$FECHA_ANTERIORES/$2")
     else
         ANTERIORES_RSYNC=(--backup "--backup-dir=../$1.anteriores/$FECHA_ANTERIORES")
@@ -226,9 +278,12 @@ anteriores_rsync() {
 # 30 días. Corre en el servidor con la misma contraseña (sin permisos nuevos). Solo borra carpetas
 # con nombre de fecha dentro de <destino>.anteriores. El guion va por la entrada estándar de
 # «bash -s» (el usuario del servidor usa fish) y las rutas van con printf %q (las lee bash).
-# Uso: revisar_anteriores RUTA_DE_LA_CARPETA_ANTERIORES
+# Con la clave del equipo lo hace la puerta del servidor (acción revisar-anteriores).
 revisar_anteriores() {
-    local carpeta="$1" salida n
+    local carpeta="$SERVIDOR_RESPALDOS/$CARPETA_ACCESO.anteriores" salida n
+    if [[ "$MODO" == clave ]]; then
+        salida=$(ssh_clave revisar-anteriores "$TIPO_ACCESO" "$FECHA_ANTERIORES" 2>/dev/null)
+    else
     # shellcheck disable=SC2086
     salida=$(SSHPASS="$password" sshpass -e ssh $SSH_OPCIONES "$SERVIDOR" bash -s 2>/dev/null <<EOF
 carpeta=$(printf '%q' "$carpeta")
@@ -242,6 +297,7 @@ done
 echo "ANTERIORES \$n"
 EOF
 )
+    fi
     n=$(sed -n 's/^ANTERIORES \([0-9]\+\)$/\1/p' <<< "$salida" | tail -n1)
     if [[ -z "$n" ]]; then
         emitir "AVISO No se pudo revisar la carpeta de copias anteriores en el servidor."
@@ -270,10 +326,19 @@ anteriores_mensaje=""
 # Si la PC no aparece o la copia al RAID falla, se respalda igual en el servidor: la PC copia los
 # respaldos del servidor a su RAID todos los días (sincronizar-respaldos), así que se pone al día sola.
 # En la PC misma el RAID es una carpeta local y no se prende ni se apaga nada.
+# Con la clave del equipo, todo eso lo hace la puerta del servidor (pc-prender, «raid TIPO» como
+# --rsync-path, pc-apagar) y la copia al RAID queda encerrada en la misma carpeta que en el servidor.
 RAID=no
 APAGAR_PC=no
 RAID_DESTINO=""
-VIA_SERVIDOR=(-e "sshpass -e ssh $SSH_OPCIONES")
+RAID_ESTILO=relativo
+if [[ "$MODO" == clave ]]; then
+    VIA_SERVIDOR=(-e "ssh $(ssh_clave_opciones)" "--rsync-path=respaldo $TIPO_ACCESO")
+    SERVIDOR_ESTILO=rrsync
+else
+    VIA_SERVIDOR=(-e "sshpass -e ssh $SSH_OPCIONES")
+    SERVIDOR_ESTILO=relativo
+fi
 VIA_RAID=()
 VIA=("${VIA_SERVIDOR[@]}")
 
@@ -281,15 +346,19 @@ preparar_raid() {
     local salida estado
     if es_maquina_pc; then
         if [[ -d "$RAID_RESPALDOS" ]]; then
-            RAID=si RAID_DESTINO="$RAID_RESPALDOS" VIA_RAID=()
+            RAID=si RAID_DESTINO="$RAID_RESPALDOS${MADRE_ACCESO:+/$MADRE_ACCESO}" VIA_RAID=() RAID_ESTILO=relativo
         else
             emitir "AVISO El RAID no está montado ($RAID_RESPALDOS): este respaldo va solo al servidor."
         fi
         return
     fi
     emitir "AVISO Buscando la PC de Sebastián para respaldar también en su RAID (si está apagada o en reposo, se prende; puede tardar un par de minutos)..."
-    # shellcheck disable=SC2086
-    salida=$(SSHPASS="$password" sshpass -e ssh $SSH_OPCIONES "$SERVIDOR" "$SERVIDOR_PC_PRENDER --estado" 2>/dev/null)
+    if [[ "$MODO" == clave ]]; then
+        salida=$(ssh_clave pc-prender 2>/dev/null)
+    else
+        # shellcheck disable=SC2086
+        salida=$(SSHPASS="$password" sshpass -e ssh $SSH_OPCIONES "$SERVIDOR" "$SERVIDOR_PC_PRENDER --estado" 2>/dev/null)
+    fi
     estado=$(sed -n 's/^ESTADO //p' <<< "$salida" | tail -n1)
     case "$estado" in
         prendida)
@@ -303,13 +372,21 @@ preparar_raid() {
             emitir "AVISO No se pudo prender la PC de Sebastián: esta vez se respalda solo en el servidor (el RAID se pone al día solo, más tarde)."
             return ;;
     esac
-    RAID=si RAID_DESTINO="$SERVIDOR:$RAID_RESPALDOS"
-    VIA_RAID=(-e "sshpass -e ssh $SSH_OPCIONES" "--rsync-path=$SERVIDOR_RSYNC_RAID" --secluded-args)
+    RAID=si
+    if [[ "$MODO" == clave ]]; then
+        RAID_DESTINO="$SERVIDOR:" RAID_ESTILO=rrsync
+        VIA_RAID=(-e "ssh $(ssh_clave_opciones)" "--rsync-path=raid $TIPO_ACCESO")
+    else
+        RAID_DESTINO="$SERVIDOR:$RAID_RESPALDOS${MADRE_ACCESO:+/$MADRE_ACCESO}" RAID_ESTILO=relativo
+        VIA_RAID=(-e "sshpass -e ssh $SSH_OPCIONES" "--rsync-path=$SERVIDOR_RSYNC_RAID" --secluded-args)
+    fi
 }
 
 # Corre una función de copias primero contra el RAID y después contra el servidor. La función recibe
-# la carpeta de respaldos de ese destino (con «servidor:» adelante si es remota) y un texto para las
-# etapas. Si el RAID falla, se avisa y se sigue; si falla el servidor, es un error.
+# la carpeta madre del respaldo en ese destino (con «servidor:» adelante si es remota; con la clave, solo
+# «servidor:», porque el servidor ya encierra la copia en esa carpeta) y un texto para las etapas; el
+# destino de la copia es «$1/$NOMBRE_ACCESO/». Si el RAID falla, se avisa y se sigue; si falla el
+# servidor, es un error.
 # Antes de copiar muestra los destinos en el orden en que se copian (DESTINO): primero el RAID, después el servidor.
 # Desde otro equipo la copia al RAID también entra por la IP del servidor, que la pasa a la PC (por eso no se muestra).
 # Uso: en_los_dos FUNCIÓN "ORIGEN PARA MOSTRAR" CARPETA_RELATIVA
@@ -323,17 +400,16 @@ en_los_dos() {
         emitir "DESTINO $origen → $DESTINO:$SERVIDOR_RESPALDOS/$relativa"
     fi
     if [[ "$RAID" == si ]]; then
-        VIA=("${VIA_RAID[@]}")
+        VIA=("${VIA_RAID[@]}") ESTILO_ANTERIORES="$RAID_ESTILO"
         if ! "$funcion" "$RAID_DESTINO" " en el RAID"; then
             emitir "AVISO No se pudo copiar todo al RAID de la PC. El respaldo sigue en el servidor y el RAID se pone al día solo, más tarde."
         fi
-        VIA=("${VIA_SERVIDOR[@]}")
-        "$funcion" "$SERVIDOR:$SERVIDOR_RESPALDOS" " en el servidor" \
-            || error "rsync terminó con errores. Revisá la conexión con el servidor y volvé a intentarlo." 1
-    else
-        "$funcion" "$SERVIDOR:$SERVIDOR_RESPALDOS" "" \
-            || error "rsync terminó con errores. Revisá la conexión con el servidor y volvé a intentarlo." 1
     fi
+    local etapa=""
+    [[ "$RAID" == si ]] && etapa=" en el servidor"
+    VIA=("${VIA_SERVIDOR[@]}") ESTILO_ANTERIORES="$SERVIDOR_ESTILO"
+    "$funcion" "$BASE_SERVIDOR" "$etapa" \
+        || error "rsync terminó con errores. Revisá la conexión con el servidor y volvé a intentarlo." 1
 }
 
 # Apaga la PC si este respaldo la prendió estando apagada (lo decide y lo comprueba el servidor).
@@ -341,10 +417,15 @@ en_los_dos() {
 apagar_pc_si_corresponde() {
     [[ "$APAGAR_PC" == si ]] || return 0
     APAGAR_PC=no
-    local salida linea
-    # shellcheck disable=SC2086
-    salida=$(SSHPASS="$password" timeout 60 sshpass -e ssh $SSH_OPCIONES "$SERVIDOR" "$SERVIDOR_PC_APAGAR --esperar-respaldos" 2>&1)
-    case $? in
+    local salida linea codigo
+    if [[ "$MODO" == clave ]]; then
+        salida=$(timeout 60 ssh $(ssh_clave_opciones) "$SERVIDOR" pc-apagar 2>&1)
+    else
+        # shellcheck disable=SC2086
+        salida=$(SSHPASS="$password" timeout 60 sshpass -e ssh $SSH_OPCIONES "$SERVIDOR" "$SERVIDOR_PC_APAGAR --esperar-respaldos" 2>&1)
+    fi
+    codigo=$?
+    case $codigo in
         0) while IFS= read -r linea; do
                [[ "$linea" == "PC apagándose." ]] && linea="La PC de Sebastián se apagó (estaba apagada antes del respaldo)."
                [[ -n "$linea" ]] && emitir "AVISO $linea"
@@ -360,22 +441,9 @@ al_salir() {
 }
 trap al_salir EXIT
 
-# Carpeta del respaldo de esta PC en el servidor (la misma para respaldar y restaurar)
-carpeta_linux() {
-    local usuario
-    usuario=$(whoami)
-    if es_maquina_krocante; then
-        carpeta="Krocante";            emitir "AVISO MAC Krocante detectada"
-    elif es_maquina_instituto; then
-        carpeta="$usuario/Instituto";  emitir "AVISO MAC Instituto detectada"
-    else
-        carpeta="$usuario/Linux";      emitir "AVISO Ninguna MAC detectada"
-    fi
-}
-
 case "$tipo" in
 linux)
-    carpeta_linux
+    # (carpeta_linux ya se corrió arriba: $carpeta es la carpeta de esta PC)
     # Caché del perfil de LibreWolf: no se respalda
     excluir_navegador=()
     if source "$COMMON/Detectar-perfil-del-navegador.sh" >/dev/null 2>&1 && [[ -n "${PERFIL_LIBREWOLF:-}" ]]; then
@@ -385,15 +453,15 @@ linux)
     # <carpeta>.anteriores/<fecha>); el filtro dice qué no copiar. --mkpath: en el RAID puede
     # faltar la carpeta del usuario (en el servidor ya existe).
     copias_linux() {
-        anteriores_rsync "${carpeta##*/}"
+        anteriores_rsync "$NOMBRE_ACCESO"
         copiar "Respaldando$2" --delete --mkpath "${ANTERIORES_RSYNC[@]}" \
             --filter="merge $COMMON/Rsync_Filtro.conf" \
             "${excluir_navegador[@]}" \
-            "$HOME/" "$1/$carpeta/"
+            "$HOME/" "$1/$NOMBRE_ACCESO/"
     }
     en_los_dos copias_linux "$HOME" "$carpeta"
     contar "$HOME/.config/Manager/Contador_Respaldos.conf"
-    revisar_anteriores "$SERVIDOR_RESPALDOS/$carpeta.anteriores"
+    revisar_anteriores
     apagar_pc_si_corresponde
     ultimo_mensaje="Respaldo completado.$anteriores_mensaje"
     emitir "LISTO $ultimo_mensaje"
@@ -402,7 +470,9 @@ linux)
 anteriores)
     # Copias anteriores del respaldo de esta PC (las carpetas con fecha de <carpeta>.anteriores),
     # de la más vieja a la más nueva, con cuántos archivos tiene cada una
-    carpeta_linux
+    if [[ "$MODO" == clave ]]; then
+        salida=$(ssh_clave anteriores linux 2>/dev/null)
+    else
     # shellcheck disable=SC2086
     salida=$(SSHPASS="$password" sshpass -e ssh $SSH_OPCIONES "$SERVIDOR" bash -s 2>/dev/null <<EOF
 carpeta=$(printf '%q' "$SERVIDOR_RESPALDOS/$carpeta.anteriores")
@@ -412,6 +482,7 @@ done
 echo FIN
 EOF
 )
+    fi
     grep -q '^FIN$' <<< "$salida" || error "No se pudo consultar las copias anteriores en el servidor." 1
     cantidad=0
     while read -r palabra fecha archivos; do
@@ -428,13 +499,14 @@ EOF
     ;;
 
 restauracion)
-    carpeta_linux
-    # De dónde: la copia actual o una anterior (lo que un respaldo de esa fecha borró o reemplazó)
+    # De dónde: la copia actual o una anterior (lo que un respaldo de esa fecha borró o reemplazó).
+    # «origen» es lo que se muestra; «remoto», lo que se le pide a rsync (con la clave, desde la carpeta madre).
     if [[ "$desde" == actual ]]; then
-        origen="$SERVIDOR_RESPALDOS/$carpeta"
+        origen="$SERVIDOR_RESPALDOS/$carpeta" relativo="$NOMBRE_ACCESO"
     else
-        origen="$SERVIDOR_RESPALDOS/$carpeta.anteriores/$desde"
+        origen="$SERVIDOR_RESPALDOS/$carpeta.anteriores/$desde" relativo="$NOMBRE_ACCESO.anteriores/$desde"
     fi
+    remoto="$BASE_SERVIDOR/$relativo"
     # Lo que se reemplaza en esta PC no se pierde: queda en antes-de-restaurar/<fecha> (afuera de lo
     # que se trae, así una restauración no se trae las copias de otra)
     GUARDADO_REL=".local/share/Arch-Linux-Manager/antes-de-restaurar"
@@ -443,13 +515,18 @@ restauracion)
     # Sin --delete: no borra nada de esta PC, aunque no esté en el respaldo
     if [[ -z "$ruta" ]]; then
         emitir "DESTINO $DESTINO:$origen → $HOME"
-        copiar "Restaurando" "${proteger[@]}" "$SERVIDOR:$origen/" "$HOME/"
+        copiar "Restaurando" "${proteger[@]}" "$remoto/" "$HOME/"
     else
         emitir "DESTINO $DESTINO:$origen/$ruta → $HOME/$ruta"
         # --relative con «/./»: recrea la ruta desde ese punto (sirve igual para carpetas y archivos).
-        # El rsync del servidor expande comodines: «foto [1].jpg» traería «foto 1.jpg». Se escapan.
-        ruta_remota=$(printf '%s' "$ruta" | sed 's/[][*?\\]/\\&/g')
-        copiar "Restaurando $ruta" --relative "${proteger[@]}" "$SERVIDOR:$origen/./$ruta_remota" "$HOME/"
+        # El rsync del servidor expande comodines: «foto [1].jpg» traería «foto 1.jpg». Se escapan
+        # (con la clave los expande rrsync, que no entiende «\[»: ahí van entre corchetes, «[[]»).
+        if [[ "$MODO" == clave ]]; then
+            ruta_remota=$(escapar_comodines "$ruta")
+        else
+            ruta_remota=$(printf '%s' "$ruta" | sed 's/[][*?\\]/\\&/g')
+        fi
+        copiar "Restaurando $ruta" --relative "${proteger[@]}" "$remoto/./$ruta_remota" "$HOME/"
     fi
     codigo_rsync=$?
     # Lo que se reemplazó acá (si no se reemplazó nada, la carpeta ni se crea)
@@ -481,22 +558,22 @@ carina)
         pkexec sh -c 'mkdir -p "$1" && mount -t ntfs /dev/sda5 "$1"' _ "$ORIGEN" \
             || error "No se pudo montar la partición de Windows."
     fi
-    RUTA="$SERVIDOR_RESPALDOS/carina/Windows"
     # 1) La carpeta de usuario de Carina en Windows  2) La carpeta del programa S.I.Ap
     # S.I.Ap va adentro de «Trabajo de Carina»: la primera copia no la toca (--exclude), si no su
     # --delete la borraba y la segunda la volvía a copiar entera (y ahora iría toda a «anteriores»).
     # Las dos dejan lo borrado o pisado en la misma copia anterior: Trabajo de Carina.anteriores/<fecha>/
+    # ($1 es la carpeta madre, carina/Windows, y $NOMBRE_ACCESO es «Trabajo de Carina»)
     copias_carina() {
-        anteriores_rsync "Trabajo de Carina"
+        anteriores_rsync "$NOMBRE_ACCESO"
         copiar "Respaldando el trabajo de Carina$2" --delete --mkpath "${ANTERIORES_RSYNC[@]}" --exclude=/S.I.Ap/ \
-            "$ORIGEN/Usuarios/Carina/" "$1/carina/Windows/Trabajo de Carina/" || return 1
-        anteriores_rsync "Trabajo de Carina" S.I.Ap
+            "$ORIGEN/Usuarios/Carina/" "$1/$NOMBRE_ACCESO/" || return 1
+        anteriores_rsync "$NOMBRE_ACCESO" S.I.Ap
         copiar "Respaldando S.I.Ap$2" --delete --mkpath "${ANTERIORES_RSYNC[@]}" \
-            "$ORIGEN/Program Files (x86)/S.I.Ap/" "$1/carina/Windows/Trabajo de Carina/S.I.Ap/"
+            "$ORIGEN/Program Files (x86)/S.I.Ap/" "$1/$NOMBRE_ACCESO/S.I.Ap/"
     }
     en_los_dos copias_carina "Windows de Carina" carina/Windows
     contar "$HOME/.config/Manager/Contador_Respaldos_Carina.conf"
-    revisar_anteriores "$RUTA/Trabajo de Carina.anteriores"
+    revisar_anteriores
     apagar_pc_si_corresponde
     ultimo_mensaje="Listo, que tenga un lindo día.$anteriores_mensaje"
     emitir "LISTO $ultimo_mensaje"
@@ -518,15 +595,27 @@ minecraft)
     # No copia lo que Paper vuelve a descargar solo (cache, libraries, versions) ni los logs.
     # Lo borrado o pisado va a sebastian/Minecraft.anteriores/<fecha>
     copias_minecraft() {
-        anteriores_rsync Minecraft
+        anteriores_rsync "$NOMBRE_ACCESO"
         copiar "Respaldando Minecraft$2" --delete --mkpath "${ANTERIORES_RSYNC[@]}" \
             --exclude="cache/" --exclude="libraries/" --exclude="versions/" --exclude="logs/" \
-            "$MINECRAFT_DIR/" "$1/sebastian/Minecraft/"
+            "$MINECRAFT_DIR/" "$1/$NOMBRE_ACCESO/"
     }
     en_los_dos copias_minecraft "$MINECRAFT_DIR" sebastian/Minecraft
-    revisar_anteriores "$SERVIDOR_RESPALDOS/sebastian/Minecraft.anteriores"
+    revisar_anteriores
     apagar_pc_si_corresponde
     ultimo_mensaje="Respaldo de Minecraft completado.$anteriores_mensaje"
     emitir "LISTO $ultimo_mensaje"
+    ;;
+
+webdav)
+    # Para ver el respaldo desde Dolphin, en solo lectura (respaldo-webdav en el puerto 8090 del servidor).
+    # Usuario y contraseña los da la puerta del servidor a partir de la clave de este equipo.
+    [[ "$MODO" == clave ]] || error "Para ver el respaldo desde Dolphin, este equipo necesita su propia clave (se da de alta con el próximo respaldo)." 9
+    salida=$(ssh_clave webdav 2>/dev/null)
+    read -r palabra usuario clave_webdav <<< "$(grep '^WEBDAV ' <<< "$salida" | tail -n1)"
+    [[ "$palabra" == WEBDAV && "$usuario" =~ ^[a-z0-9-]+$ && "$clave_webdav" =~ ^[0-9a-f]{32}$ ]] \
+        || error "El servidor no dio acceso para ver el respaldo." 1
+    emitir "WEBDAV webdav://$usuario:$clave_webdav@$DESTINO:${SERVIDOR_WEBDAV_PUERTO:-8090}/"
+    emitir "LISTO Abriendo el respaldo en Dolphin (solo lectura)."
     ;;
 esac

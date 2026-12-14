@@ -33,7 +33,7 @@
       <item row="0" column="0">
        <widget class="QLabel" name="etiquetaContrasena">
         <property name="text">
-         <string>Contraseña SSH:</string>
+         <string>Contraseña del servidor:</string>
         </property>
         <property name="buddy">
          <cstring>editContrasena</cstring>
@@ -44,6 +44,9 @@
        <widget class="QLineEdit" name="editContrasena">
         <property name="echoMode">
          <enum>QLineEdit::EchoMode::Password</enum>
+        </property>
+        <property name="placeholderText">
+         <string>Solo si te la pide (este equipo usa su propia clave)</string>
         </property>
         <property name="clearButtonEnabled">
          <bool>true</bool>
