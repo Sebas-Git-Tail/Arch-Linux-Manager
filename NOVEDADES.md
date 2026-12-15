@@ -3,6 +3,12 @@
 Lo que cambió en cada versión. El Manager lo muestra la primera vez que se abre una versión nueva y siempre
 desde el botón del regalito. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 4.23.0 (15/12/2026)
+- Nueva app en «Apps del AUR»: **Vesktop**, Discord con Vencord (temas y complementos), que además comparte
+  pantalla con sonido. Se instala y se actualiza con un clic, como Equibop.
+- [Sebastián] `vesktop-bin` (lo mantiene Vendicated) para pc, instituto y otra, igual que Equibop.
+  `~/.config/vesktop/` queda fuera del respaldo (`Rsync_Filtro.conf`), como Equibop y Discord.
+
 ## 4.22.0 (13/12/2026)
 - Los respaldos ya no piden la contraseña del servidor: cada computadora tiene su propia llave, que solo sirve
   para guardar y traer SUS respaldos (no puede ver ni tocar nada más del servidor). La llave se crea sola la

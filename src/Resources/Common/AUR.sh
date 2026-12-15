@@ -6,13 +6,15 @@
 # Quién ve cada una (pedido de Sebastián, 19/11/2026):
 #   pc, instituto    todas (Playit solo acá: el túnel de los servidores de Minecraft)
 #   mama, krocante   solo Claude
-#   otra             todas menos Claude y Playit
+#   otra             todas menos Claude, Playit y PSeInt
 # PSeInt se agregó el 28/11/2026, solo para el instituto, con el perfil de lenguaje de Sebastián.
+# Vesktop se agregó el 15/12/2026 (pedido de Sebastián), con los mismos equipos que Equibop.
 
 # paquete|nombre|descripción|equipos (separados por comas)
 AUR_APPS=(
     "claude-desktop|Claude|App de escritorio de Claude: chat, Cowork y Claude Code.|pc,instituto,mama,krocante"
     "equibop-bin|Equibop|Discord con Equicord (temas y complementos).|pc,instituto,otra"
+    "vesktop-bin|Vesktop|Discord con Vencord (temas y complementos); comparte pantalla con sonido.|pc,instituto,otra"
     "heroic-games-launcher-bin|Heroic Games Launcher|Juegos de Epic, GOG y Amazon.|pc,instituto,otra"
     "lcl-gui-bin|Linux Command Library|Referencia de comandos de Linux y machetes.|pc,instituto,otra"
     "pseint-bin|PSeInt|Pseudocódigo y diagramas de flujo para aprender a programar, con las opciones del lenguaje ya configuradas.|instituto"

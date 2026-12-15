@@ -586,9 +586,10 @@ SH
 chmod +x "$falso/pacman"
 export AUR_RPC_FALSA="$TMP/aur.json"
 cat > "$AUR_RPC_FALSA" <<'EOF2'
-{"version":5,"type":"multiinfo","resultcount":5,"results":[
+{"version":5,"type":"multiinfo","resultcount":6,"results":[
  {"Name":"claude-desktop","Version":"5.11492.5-1"},
  {"Name":"equibop-bin","Version":"3.3.4-1"},
+ {"Name":"vesktop-bin","Version":"1.7.2-2"},
  {"Name":"heroic-games-launcher-bin","Version":"2.22.4-1"},
  {"Name":"lcl-gui-bin","Version":"4.9.2-1; rm -rf ~"},
  {"Name":"otro-paquete","Version":"1.0-1"}]}
@@ -596,22 +597,23 @@ EOF2
 AUR() { PATH="$falso:$PATH" bash "$LOGICA/AUR.sh" "$@"; }
 apps() { AUR estado | sed -n 's/^APP \([^\t]*\).*/\1/p' | tr '\n' ' '; }
 export MANAGER_MAC_PRUEBA="58:11:22:a9:df:de"
-igual "la PC de Sebastián ve las 5 (sin PSeInt)" "$(apps)" "claude-desktop equibop-bin heroic-games-launcher-bin lcl-gui-bin playit-bin "
+igual "la PC de Sebastián ve las 6 (sin PSeInt)" "$(apps)" "claude-desktop equibop-bin vesktop-bin heroic-games-launcher-bin lcl-gui-bin playit-bin "
 bash "$LOGICA/Entorno.sh" --equipo instituto >/dev/null
-igual "el instituto ve las 5 y PSeInt" "$(apps)" "claude-desktop equibop-bin heroic-games-launcher-bin lcl-gui-bin pseint-bin playit-bin "
+igual "el instituto ve las 6 y PSeInt" "$(apps)" "claude-desktop equibop-bin vesktop-bin heroic-games-launcher-bin lcl-gui-bin pseint-bin playit-bin "
 bash "$LOGICA/Entorno.sh" --equipo krocante >/dev/null
 igual "la tía ve solo Claude" "$(apps)" "claude-desktop "
 bash "$LOGICA/Entorno.sh" --equipo auto >/dev/null
 MANAGER_MAC_PRUEBA="18:c0:4d:a2:fe:e0"
 igual "mamá ve solo Claude" "$(apps)" "claude-desktop "
 MANAGER_MAC_PRUEBA="aa:bb:cc:dd:ee:ff"
-igual "otra PC ve todas menos Claude, Playit y PSeInt" "$(apps)" "equibop-bin heroic-games-launcher-bin lcl-gui-bin "
+igual "otra PC ve todas menos Claude, Playit y PSeInt" "$(apps)" "equibop-bin vesktop-bin heroic-games-launcher-bin lcl-gui-bin "
 MANAGER_MAC_PRUEBA="58:11:22:a9:df:de"
 estado=$(AUR estado)
 igual "informa la versión instalada" "$(grep -P '^APP claude-desktop\t' <<< "$estado" | cut -f4)" "4.4212.0-1"
 igual "Claude tiene versión nueva" "$(grep -P '^AUR claude-desktop\t' <<< "$estado" | cut -f2,3 | tr '\t' ' ')" "5.11492.5-1 NUEVA"
 igual "Heroic está al día" "$(grep -P '^AUR heroic' <<< "$estado" | cut -f3)" "AL_DIA"
 igual "Equibop no está instalado" "$(grep -P '^AUR equibop' <<< "$estado" | cut -f3)" "NO_INSTALADA"
+igual "Vesktop no está instalado y se ve la versión del AUR" "$(grep -P '^AUR vesktop-bin\t' <<< "$estado" | cut -f2,3 | tr '\t' ' ')" "1.7.2-2 NO_INSTALADA"
 # La interfaz (ProcesoLogica) recorta cada línea: a una app no instalada se le va el último campo vacío.
 # PaginaAUR tiene que aceptarla igual (hasta la 4.18.0 exigía 4 campos y no mostraba las no instaladas).
 campos_equibop=$(grep -P '^APP equibop-bin\t' <<< "$estado" | sed 's/^APP //; s/[[:space:]]*$//' | awk -F'\t' '{print NF}')
@@ -630,6 +632,7 @@ instalar() { PATH="$falso:$PATH" bash "$RES/General/AUR-instalar.sh" --sin-pausa
 instalar yay; igual "AUR-instalar rechaza un paquete que no es de la lista" "$?" "2"
 MANAGER_MAC_PRUEBA="18:c0:4d:a2:fe:e0"
 instalar equibop-bin; igual "en la PC de mamá rechaza Equibop" "$?" "2"
+instalar vesktop-bin; igual "en la PC de mamá rechaza Vesktop" "$?" "2"
 MANAGER_MAC_PRUEBA="aa:bb:cc:dd:ee:ff"
 instalar playit-bin; igual "en otra PC rechaza Playit" "$?" "2"
 instalar; igual "AUR-instalar sin paquetes sale con 2" "$?" "2"
