@@ -455,7 +455,8 @@ void PaginaRespaldo::terminoProceso(int codigo, QProcess::ExitStatus estado)
             return;
         }
         tema::mostrarEstado(ui->etiquetaEstado, tr("Respaldo cancelado."));
-    } else if (cancelado || estado == QProcess::CrashExit) {
+    } else if ((cancelado && codigo != 0) || estado == QProcess::CrashExit) {
+        // (cancelado con código 0: ya estaba guardado en el servidor, solo faltaba la segunda copia)
         tema::mostrarEstado(ui->etiquetaEstado, operacion == Operacion::Restauracion ? tr("Restauración cancelada.")
                                               : operacion == Operacion::Anteriores || operacion == Operacion::Webdav
                                                     ? tr("Búsqueda cancelada.")

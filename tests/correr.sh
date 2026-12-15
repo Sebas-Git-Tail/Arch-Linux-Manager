@@ -1012,6 +1012,7 @@ SH
     cat > "$FR/prender" <<'SH'
 #!/bin/bash
 echo "prender $*" >> "$(dirname "$0")/llamadas.log"
+sleep "${PRENDER_DEMORA:-0}"
 [[ -n "${PRENDER_ESTADO:-}" ]] && echo "ESTADO $PRENDER_ESTADO"
 true
 SH
@@ -1127,6 +1128,37 @@ SH
     igual "PC sin respuesta: solo al servidor, sin error" "$codigo|$(cat "$DL/r.txt")|$(cat "$RL/r.txt")" "0|sin-pc|prendida-por-wol"
     grep -q '^AVISO No se pudo prender la PC' <<< "$salida" && ok "lo avisa" || mal "aviso sin PC" "$(grep AVISO <<< "$salida")"
     igual "sin PC: un solo destino, el servidor" "$(grep -c '^DESTINO ' <<< "$salida")|$(grep -c 'RAID de la PC' <<< "$(grep '^DESTINO' <<< "$salida")")" "1|0"
+    # La PC tarda en contestar (apagada): primero el servidor, y el RAID cuando se prende
+    rm -f "$LL"; echo pc-lenta > "$HR/r.txt"
+    salida=$(RESPALDO_ESPERA_PC=0 PRENDER_DEMORA=2 PRENDER_ESTADO=prendida RESP linux); codigo=$?
+    igual "PC apagada y lenta: igual copia en los dos y la apaga" "$codigo|$(cat "$RL/r.txt")|$(cat "$DL/r.txt")|$(grep -c apagar "$LL")" "0|pc-lenta|pc-lenta|1"
+    igual "PC lenta: primero el servidor, después el RAID" "$(grep '^ETAPA Respaldando' <<< "$salida" | sed 's/.* en el //' | tr '\n' ' ')" "servidor RAID "
+    igual "PC lenta: los destinos, en ese orden" "$(grep '^DESTINO ' <<< "$salida" | sed 's/ → /|/' | cut -d'|' -f2 | cut -d: -f1 | tr '\n' '|')" "servidor|RAID de la PC|"
+    igual "PC lenta: cuenta un solo respaldo" "$(grep -c '^CONTADOR ' <<< "$salida")|$(grep -c '^ANTERIORES ' <<< "$salida")" "1|1"
+    rm -f "$LL"; echo pc-muerta > "$HR/r.txt"
+    salida=$(RESPALDO_ESPERA_PC=0 PRENDER_DEMORA=1 RESP linux); codigo=$?
+    igual "PC que nunca contesta: queda en el servidor, sin error" "$codigo|$(cat "$DL/r.txt")|$(cat "$RL/r.txt")|$(grep -c '^LISTO' <<< "$salida")" "0|pc-muerta|pc-lenta|1"
+    # Cancelar mientras se espera a la PC: lo del servidor ya está, no es un respaldo cancelado
+    CANCELAR() {    # segundos de demora de la PC; corta el grupo (como la ventana) cuando aparece el texto $2
+        local pid i
+        ( set -m; RESPALDO_ESPERA_PC=${3:-0} PRENDER_DEMORA=$1 RESP linux > "$TMP/cancelar.txt" & echo $! > "$TMP/cancelar.pid"; wait $!; echo $? > "$TMP/cancelar.codigo" ) 2> /dev/null &
+        for (( i = 0; i < 100; i++ )); do grep -q "$2" "$TMP/cancelar.txt" 2> /dev/null && break; sleep 0.1; done
+        pid=$(cat "$TMP/cancelar.pid"); kill -TERM -- "-$pid"; wait $!
+        for (( i = 0; i < 100; i++ )); do kill -0 -- "-$pid" 2> /dev/null || break; sleep 0.1; done    # hasta que anote el historial
+    }
+    rm -f "$LL" "$TMP"/cancelar.*; echo cancelado-tarde > "$HR/r.txt"
+    export PRENDER_ESTADO=prendida
+    CANCELAR 4 '^ETAPA Tu respaldo ya está'
+    unset PRENDER_ESTADO
+    igual "cancelar no apaga la PC antes de que se prenda" "$(grep -c apagar "$LL")" "0"
+    for (( i = 0; i < 100; i++ )); do grep -q apagar "$LL" && break; sleep 0.1; done
+    igual "cancelar esperando a la PC: cuando se prende, la apaga" "$(grep -c apagar "$LL")" "1"
+    igual "cancelar esperando a la PC: el servidor ya lo tiene y queda en el historial como bien" \
+        "$(cat "$DL/r.txt")|$(tail -n1 "$historial" | cut -f3)|$(grep -c '^LISTO Respaldo completado en el servidor' "$TMP/cancelar.txt")" "cancelado-tarde|ok|1"
+    rm -f "$LL" "$TMP"/cancelar.*; echo cancelado-antes > "$HR/r.txt"
+    CANCELAR 3 '^AVISO Buscando la PC' 20
+    igual "cancelar antes de copiar: sigue siendo cancelado" "$(cat "$DL/r.txt")|$(tail -n1 "$historial" | cut -f3)" "cancelado-tarde|cancelado"
+    sleep 4; igual "si la PC no contestó, no se pide apagarla" "$(grep -c apagar "$LL")" "0"
     rm -f "$LL"; echo falla > "$HR/r.txt"
     salida=$(RAID_FALLA=1 PRENDER_ESTADO=prendida RESP linux); codigo=$?
     igual "si el RAID falla, igual respalda en el servidor y apaga" "$codigo|$(cat "$DL/r.txt")|$(grep -c apagar "$LL")" "0|falla|1"

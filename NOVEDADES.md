@@ -3,6 +3,16 @@
 Lo que cambió en cada versión. El Manager lo muestra la primera vez que se abre una versión nueva y siempre
 desde el botón del regalito. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 4.24.1 (15/12/2026)
+- Arreglado: si la PC de Sebastián estaba apagada, el respaldo esperaba varios minutos antes de empezar. Ahora
+  empieza enseguida en el servidor y la segunda copia se hace después, cuando la PC se prende.
+- Cuando tu respaldo ya está guardado en el servidor, te lo avisa. Si no querés esperar la segunda copia, podés
+  cancelar sin perder nada: queda anotado como hecho.
+- En «Enviar informe de fallas», el texto baja de renglón solo y se lee completo.
+- [Sebastián] Respaldo.sh: pc-prender corre de fondo; si no contesta en 12 s, va servidor → RAID (con la PC
+  prendida sigue RAID → servidor). Si se cancela mientras la PC se prende, queda un proceso esperando que la apaga
+  cuando aparece (solo si estaba apagada).
+
 ## 4.24.0 (15/12/2026)
 - Nueva app en «Apps del AUR»: **PCSX2**, para jugar juegos de PlayStation 2 en la computadora. Se instala y
   se actualiza con un clic, como Heroic. Para jugar hace falta la BIOS de una PlayStation 2 propia.
