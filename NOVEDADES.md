@@ -3,6 +3,13 @@
 Lo que cambió en cada versión. El Manager lo muestra la primera vez que se abre una versión nueva y siempre
 desde el botón del regalito. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 4.24.0 (15/12/2026)
+- Nueva app en «Apps del AUR»: **PCSX2**, para jugar juegos de PlayStation 2 en la computadora. Se instala y
+  se actualiza con un clic, como Heroic. Para jugar hace falta la BIOS de una PlayStation 2 propia.
+- [Sebastián] `pcsx2-latest-bin` (no `pcsx2`: depende de `rapidyaml`, que está solo en el AUR, y se compila)
+  para pc, instituto y otra, como Heroic. La caché de shaders (`~/.config/PCSX2/cache/`) queda fuera del respaldo;
+  memorias y partidas guardadas, no.
+
 ## 4.23.0 (15/12/2026)
 - Nueva app en «Apps del AUR»: **Vesktop**, Discord con Vencord (temas y complementos), que además comparte
   pantalla con sonido. Se instala y se actualiza con un clic, como Equibop.

@@ -9,6 +9,10 @@
 #   otra             todas menos Claude, Playit y PSeInt
 # PSeInt se agregó el 28/11/2026, solo para el instituto, con el perfil de lenguaje de Sebastián.
 # Vesktop se agregó el 15/12/2026 (pedido de Sebastián), con los mismos equipos que Equibop.
+# PCSX2 se agregó el 15/12/2026 (pedido de Sebastián), con los mismos equipos que Heroic. Es
+# pcsx2-latest-bin y no pcsx2: ese se compila y depende de rapidyaml, que no está en los repos
+# oficiales (acá solo se instalan dependencias oficiales). El -latest-bin arma el AppImage oficial
+# de PCSX2 y, al armarse, baja la última versión aunque el AUR muestre una más vieja.
 
 # paquete|nombre|descripción|equipos (separados por comas)
 AUR_APPS=(
@@ -16,6 +20,7 @@ AUR_APPS=(
     "equibop-bin|Equibop|Discord con Equicord (temas y complementos).|pc,instituto,otra"
     "vesktop-bin|Vesktop|Discord con Vencord (temas y complementos); comparte pantalla con sonido.|pc,instituto,otra"
     "heroic-games-launcher-bin|Heroic Games Launcher|Juegos de Epic, GOG y Amazon.|pc,instituto,otra"
+    "pcsx2-latest-bin|PCSX2|Emulador de PlayStation 2.|pc,instituto,otra"
     "lcl-gui-bin|Linux Command Library|Referencia de comandos de Linux y machetes.|pc,instituto,otra"
     "pseint-bin|PSeInt|Pseudocódigo y diagramas de flujo para aprender a programar, con las opciones del lenguaje ya configuradas.|instituto"
     "playit-bin|Playit|Túnel para que se pueda entrar desde afuera a tus servidores de Minecraft.|pc,instituto"
