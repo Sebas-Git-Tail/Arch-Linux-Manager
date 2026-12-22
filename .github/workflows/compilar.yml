@@ -8,7 +8,11 @@ on:
 jobs:
   arch:
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    # --init: un proceso 1 que recoge a los huérfanos (como systemd). Sin él, el ssh que corre con setsid
+    # queda zombi y Respaldo.sh cree que sigue prendiendo la PC (kill -0 da vivo).
+    container:
+      image: archlinux:latest
+      options: --init
     steps:
       - name: Dependencias
         run: pacman -Syu --noconfirm --needed git cmake ninja gcc qt6-base qt6-svg shellcheck openssh python iproute2 iputils rsync wget unzip
