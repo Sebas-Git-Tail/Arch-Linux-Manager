@@ -17,5 +17,9 @@ jobs:
         run: |
           cmake -S gui -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build
+      # Con un usuario común, como en los equipos: AUR-instalar.sh no corre como root (makepkg no lo permite)
       - name: Pruebas de los scripts
-        run: tests/correr.sh
+        run: |
+          useradd -m prueba
+          chown -R prueba: "$GITHUB_WORKSPACE"
+          runuser -u prueba -- env HOME=/home/prueba tests/correr.sh
