@@ -12,7 +12,7 @@ pkgdesc="A useful set of GUI scripts for Arch Linux"
 arch=('x86_64' 'aarch64')
 # Página del proyecto (tu servidor, por Tailscale) y licencia
 url="https://archlinux.tail0dedb3.ts.net"
-license=('LGPL-2.0-or-later')
+license=('GPL-3.0-only')
 
 # Programas que pacman instala sí o sí junto con el paquete
 depends=(
