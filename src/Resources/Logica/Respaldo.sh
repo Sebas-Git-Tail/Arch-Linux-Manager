@@ -58,8 +58,10 @@
 #
 # Historial: cada intento (bien, con error o cancelado) se anota en
 # ~/.local/share/Arch-Linux-Manager/historial-respaldos.tsv, una línea por respaldo:
-#   fecha (ISO)  tipo  resultado (ok|error|cancelado)  segundos  transferido  mensaje
-# La ventana muestra los últimos en la página de cada respaldo.
+#   fecha (ISO)  tipo  resultado (ok|error|cancelado)  segundos  transferido  mensaje  copias  avisos
+# copias (4.25.0): una por destino, separadas con «|», con sus datos: etapa=…;segundos=…;codigo=…;transferido=…;
+# archivos=…;nuevos=…;cambiados=…;borrados=…;tamano=… (los que rsync informó). avisos: los de rsync, separados con «|».
+# La ventana los muestra en «Últimos respaldos…» (gui/HistorialRespaldos).
 
 set -uo pipefail
 
@@ -100,6 +102,8 @@ HISTORIAL="${XDG_DATA_HOME:-$HOME/.local/share}/Arch-Linux-Manager/historial-res
 inicio=$(date +%s)
 ultimo_mensaje=""
 transferido=""
+copias=""
+avisos=()
 cancelado=no
 anotar_historial() {
     local codigo=$1 resultado
@@ -113,8 +117,11 @@ anotar_historial() {
     fi
     mkdir -p "$(dirname "$HISTORIAL")" 2>/dev/null || return
     # Sin tabuladores ni saltos de línea dentro de los campos
-    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -Iseconds)" "$tipo" "$resultado" \
-        "$(( $(date +%s) - inicio ))" "${transferido//[$'\t\n']/ }" "${ultimo_mensaje//[$'\t\n']/ }" >> "$HISTORIAL"
+    local textos=""
+    (( ${#avisos[@]} )) && textos=$(printf '%s|' "${avisos[@]//|/ }")
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -Iseconds)" "$tipo" "$resultado" \
+        "$(( $(date +%s) - inicio ))" "${transferido//[$'\t\n']/ }" "${ultimo_mensaje//[$'\t\n']/ }" \
+        "${copias//[$'\t\n']/ }" "${textos//[$'\t\n']/ }" >> "$HISTORIAL"
     # Solo los últimos 200
     if (( $(wc -l < "$HISTORIAL") > 200 )); then
         tail -n 200 "$HISTORIAL" > "$HISTORIAL.tmp" && mv -f "$HISTORIAL.tmp" "$HISTORIAL"
@@ -200,11 +207,14 @@ fi
 # Uso: copiar "Etapa" [opciones de rsync...] ORIGEN DESTINO
 copiar() {
     local etapa="$1"; shift
-    local linea ultimo="" archivo=""
+    local linea ultimo="" archivo="" resumen=no codigo desde_copia nuevos=0 n
+    local datos="etapa=${etapa//[|;]/ }"
+    desde_copia=$(date +%s)
     emitir "ETAPA $etapa"
 
     # SSH_OPCIONES: solo contraseña y, la primera vez, acepta la huella del servidor (ver arriba).
     # --info=progress2: el porcentaje es de la copia completa; name1: nombre de cada archivo.
+    # stats2: al terminar, cuántos archivos hay, nuevos, borrados y copiados (para el historial).
     # stdbuf -o0: sin esto tr junta la salida en bloques y el avance llega a saltos.
     while IFS= read -r linea; do
         if [[ "$linea" =~ ([0-9]+)%\  ]]; then
@@ -215,12 +225,29 @@ copiar() {
         elif [[ "$linea" == rsync:* || "$linea" == "rsync error"* || "$linea" == *"Permission denied"* ]]; then
             # Archivos que no se pudieron copiar y errores de conexión
             emitir "AVISO $linea"
+            (( ${#avisos[@]} < 20 )) && avisos+=("$linea")
         elif [[ "$linea" =~ ^sent\ ([^ ]+)\ bytes\ +received\ ([^ ]+)\ bytes ]]; then
             # Resumen de rsync: para el historial
             if [[ "$tipo" == restauracion ]]; then
                 transferido="${BASH_REMATCH[2]} recibidos"
             else
                 transferido="${BASH_REMATCH[1]} enviados"
+            fi
+            datos+=";transferido=$transferido"
+        elif [[ "$linea" =~ ^Number\ of\ files:\ [0-9.,]+(\ \(reg:\ ([0-9.,]+))? ]]; then
+            resumen=si
+            datos+=";archivos=$(solo_numeros "${BASH_REMATCH[2]:-0}")"
+        elif [[ "$resumen" == si ]]; then
+            # (de los nuevos, solo los archivos: rsync cuenta también las carpetas)
+            if [[ "$linea" =~ ^Number\ of\ created\ files:.*reg:\ ([0-9.,]+) ]]; then
+                nuevos=$(solo_numeros "${BASH_REMATCH[1]}")
+            elif [[ "$linea" =~ ^Number\ of\ deleted\ files:\ ([0-9.,]+) ]]; then
+                datos+=";borrados=$(solo_numeros "${BASH_REMATCH[1]}")"
+            elif [[ "$linea" =~ ^Number\ of\ regular\ files\ transferred:\ ([0-9.,]+) ]]; then
+                n=$(( $(solo_numeros "${BASH_REMATCH[1]}") - nuevos ))
+                datos+=";nuevos=$nuevos;cambiados=$(( n > 0 ? n : 0 ))"
+            elif [[ "$linea" =~ ^Total\ file\ size:\ ([^ ]+)\ bytes ]]; then
+                datos+=";tamano=${BASH_REMATCH[1]}"
             fi
         elif [[ -n "$linea" && "$linea" != "sending incremental file list" \
                 && "$linea" != "receiving incremental file list" \
@@ -233,11 +260,15 @@ copiar() {
     # pipefail: el código que importa es el de rsync, no el de tr
     # VIA: cómo llega rsync al destino (al servidor, al RAID por el servidor o nada si es local)
     done < <(set -o pipefail
-             SSHPASS="$password" rsync -ah --info=progress2,name1,stats1 \
+             SSHPASS="$password" rsync -ah --info=progress2,name1,stats2 \
                  "${VIA[@]}" \
                  "$@" 2>&1 | stdbuf -o0 tr '\r' '\n')
     wait $!
+    codigo=$?
+    copias+="${copias:+|}$datos;segundos=$(( $(date +%s) - desde_copia ));codigo=$codigo"
+    return "$codigo"
 }
+solo_numeros() { printf '%s' "${1//[!0-9]/}"; }      # «10.590» → 10590
 
 # Suma uno al contador de respaldos y marca que esta PC ya tiene uno (con Respaldos.conf
 # no vacío, la ventana deja de ofrecer «Restauración-Linux»)

@@ -1,4 +1,5 @@
 #include "VentanaPrincipal.h"
+#include "Desplazable.h"
 #include "Novedades.h"
 #include "PanelApps.h"
 #include "VentanaNovedades.h"
@@ -101,8 +102,12 @@ VentanaPrincipal::VentanaPrincipal(const QString &base, QWidget *parent)
     // Apps del AUR (Claude, Equibop, Vesktop, Heroic, PCSX2, Linux Command Library), según el equipo
     herramientas.insert(QStringLiteral("aur"), new PaginaAUR(base, this));
 
-    for (QWidget *pagina : std::as_const(herramientas))
-        ui->paginas->addWidget(pagina);
+    // Con deslizador, para que en una pantalla baja no se encime nada. Minecraft, las apps y las del AUR ya traen el suyo
+    for (auto it = herramientas.begin(); it != herramientas.end(); ++it) {
+        if (it.key() != u"minecraft" && it.key() != u"apps" && it.key() != u"aur")
+            it.value() = new Desplazable(it.value(), this);
+        ui->paginas->addWidget(it.value());
+    }
 
     connect(ui->listaSecciones, &QListWidget::currentRowChanged, this, &VentanaPrincipal::cambiarSeccion);
     connect(ui->botonVolver, &QPushButton::clicked, this, &VentanaPrincipal::volver);

@@ -31,6 +31,8 @@ add_executable(Arch-Linux-Manager-Qt
     VentanaPrincipal.cpp VentanaPrincipal.h VentanaPrincipal.ui
     PaginaDescargas.cpp PaginaDescargas.h PaginaDescargas.ui
     PaginaRespaldo.cpp PaginaRespaldo.h PaginaRespaldo.ui
+    HistorialRespaldos.cpp HistorialRespaldos.h
+    Desplazable.cpp Desplazable.h
     PaginaSteam.cpp PaginaSteam.h PaginaSteam.ui
     PaginaAndroid.cpp PaginaAndroid.h PaginaAndroid.ui
     PaginaMinecraft.cpp PaginaMinecraft.h

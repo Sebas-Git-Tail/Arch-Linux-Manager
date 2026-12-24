@@ -3,6 +3,15 @@
 Lo que cambió en cada versión. El Manager lo muestra la primera vez que se abre una versión nueva y siempre
 desde el botón del regalito. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 4.25.0 (24/12/2026)
+- En pantallas chicas ya no se encima nada: las páginas tienen un deslizador cuando no entran enteras.
+- Los «Últimos respaldos» se abren en su propia ventana, con todos los que se hicieron y el detalle de cada uno: cuándo
+  empezó y terminó, cuántos archivos nuevos, cambiados y borrados hubo, el tamaño y los avisos completos. Los
+  respaldos que hiciste antes de esta versión muestran menos datos.
+- «Restaurar archivos…» también se abre en su ventana, así la página del respaldo queda más simple.
+- [Sebastián] historial-respaldos.tsv suma dos campos (copias y avisos); las versiones anteriores los ignoran. rsync
+  corre con stats2. Deslizador: gui/Desplazable (alto mínimo real, contando los textos que bajan de renglón).
+
 ## 4.24.1 (15/12/2026)
 - Arreglado: si la PC de Sebastián estaba apagada, el respaldo esperaba varios minutos antes de empezar. Ahora
   empieza enseguida en el servidor y la segunda copia se hace después, cuando la PC se prende.

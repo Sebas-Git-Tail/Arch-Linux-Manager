@@ -87,6 +87,46 @@
     </layout>
    </item>
    <item>
+    <layout class="QHBoxLayout" name="layoutVentanas">
+     <item>
+      <widget class="QPushButton" name="botonHistorial">
+       <property name="text">
+        <string>Últimos respaldos…</string>
+       </property>
+       <property name="toolTip">
+        <string>Todos los que se hicieron, con el detalle de cada uno</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="botonVentanaRestaurar">
+       <property name="text">
+        <string>Restaurar archivos…</string>
+       </property>
+       <property name="toolTip">
+        <string>Traer del servidor todo tu respaldo, una carpeta o un archivo</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLabel" name="etiquetaUltimo">
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
+         <horstretch>1</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+       <property name="wordWrap">
+        <bool>true</bool>
+       </property>
+       <property name="secundario" stdset="0">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
     <widget class="QLabel" name="etiquetaEstado">
      <property name="text">
       <string>Escribí la contraseña y tocá Empezar.</string>
@@ -118,56 +158,6 @@
      <property name="placeholderText">
       <string>Avisos y errores</string>
      </property>
-    </widget>
-   </item>
-   <item>
-    <widget class="QGroupBox" name="grupoHistorial">
-     <property name="title">
-      <string>Últimos respaldos</string>
-     </property>
-     <layout class="QVBoxLayout" name="layoutHistorial">
-      <item>
-       <widget class="QTreeWidget" name="historial">
-        <property name="rootIsDecorated">
-         <bool>false</bool>
-        </property>
-        <property name="uniformRowHeights">
-         <bool>true</bool>
-        </property>
-        <property name="alternatingRowColors">
-         <bool>true</bool>
-        </property>
-        <property name="maximumHeight">
-         <number>170</number>
-        </property>
-        <column>
-         <property name="text">
-          <string>Fecha</string>
-         </property>
-        </column>
-        <column>
-         <property name="text">
-          <string>Resultado</string>
-         </property>
-        </column>
-        <column>
-         <property name="text">
-          <string>Duración</string>
-         </property>
-        </column>
-        <column>
-         <property name="text">
-          <string>Transferido</string>
-         </property>
-        </column>
-        <column>
-         <property name="text">
-          <string>Detalle</string>
-         </property>
-        </column>
-       </widget>
-      </item>
-     </layout>
     </widget>
    </item>
   </layout>

@@ -1,4 +1,5 @@
 #include "PaginaRespaldo.h"
+#include "HistorialRespaldos.h"
 #include "Tema.h"
 #include "ui_PaginaRespaldo.h"
 
@@ -6,22 +7,21 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QUrl>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QHBoxLayout>
-#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMenu>
 #include <QPushButton>
 #include <QRadioButton>
-#include <QStandardPaths>
 #include <QToolButton>
-#include <QTreeWidgetItem>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QMessageBox>
@@ -62,7 +62,9 @@ PaginaRespaldo::PaginaRespaldo(const QString &tipo, const QString &logica, QWidg
             "versions ni logs (Paper los vuelve a descargar). Conviene apagar los servidores antes."));
     }
     ui->barraProgreso->hide();
+    ui->botonVentanaRestaurar->setVisible(ventanaRestaurar != nullptr);
 
+    connect(ui->botonHistorial, &QPushButton::clicked, this, &PaginaRespaldo::verHistorial);
     connect(ui->botonEmpezar, &QPushButton::clicked, this, [this] { empezar(false); });
     connect(ui->editContrasena, &QLineEdit::returnPressed, this, [this] { empezar(false); });
     connect(ui->botonCancelar, &QPushButton::clicked, this, &PaginaRespaldo::cancelar);
@@ -70,49 +72,27 @@ PaginaRespaldo::PaginaRespaldo(const QString &tipo, const QString &logica, QWidg
     if (!QFileInfo(scriptRespaldo).isFile())
         anotar(tr("No se encontró %1").arg(scriptRespaldo));
 
-    ui->historial->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    ui->historial->header()->setStretchLastSection(true);
     cargarHistorial();
 }
 
-// Últimos respaldos de este tipo, del más nuevo al más viejo. Los anota Respaldo.sh en
-// ~/.local/share/Arch-Linux-Manager/historial-respaldos.tsv:
-//   fecha  tipo  resultado  segundos  transferido  mensaje
+// El último respaldo, en un renglón; la lista completa se abre en su ventana (HistorialRespaldos)
 void PaginaRespaldo::cargarHistorial()
 {
-    ui->historial->clear();
-    const QString ruta = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-                         + QStringLiteral("/Arch-Linux-Manager/historial-respaldos.tsv");
-    QFile archivo(ruta);
-    QList<QStringList> filas;
-    if (archivo.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        while (!archivo.atEnd()) {
-            const QStringList campos = QString::fromUtf8(archivo.readLine()).chopped(1).split(u'\t');
-            // En Respaldo-Linux se ven también las restauraciones (se hacen desde esta página)
-            if (campos.size() >= 6 && (campos.at(1) == tipo || (tipo == u"linux" && campos.at(1) == u"restauracion")))
-                filas.prepend(campos);
-        }
-    }
-    static const QMap<QString, QString> resultados{
-        {QStringLiteral("ok"), QStringLiteral("✓ Bien")},
-        {QStringLiteral("error"), QStringLiteral("✗ Error")},
-        {QStringLiteral("cancelado"), QStringLiteral("– Cancelado")},
-    };
-    for (const QStringList &campos : std::as_const(filas).mid(0, 20)) {
-        const QDateTime fecha = QDateTime::fromString(campos.at(0), Qt::ISODate);
-        const int segundos = campos.at(3).toInt();
-        const QString duracion = segundos >= 3600 ? tr("%1 h %2 min").arg(segundos / 3600).arg(segundos % 3600 / 60)
-                               : segundos >= 60   ? tr("%1 min %2 s").arg(segundos / 60).arg(segundos % 60)
-                                                  : tr("%1 s").arg(segundos);
-        QString resultado = resultados.value(campos.at(2), campos.at(2));
-        if (tipo == u"linux" && campos.at(1) == u"restauracion")
-            resultado += tr(" (restauración)");
-        auto *item = new QTreeWidgetItem(ui->historial, {
-            fecha.isValid() ? QLocale().toString(fecha.toLocalTime(), QLocale::ShortFormat) : campos.at(0),
-            resultado, duracion, campos.at(4), campos.at(5)});
-        item->setToolTip(4, campos.at(5));
-    }
-    ui->grupoHistorial->setVisible(!filas.isEmpty());
+    const QList<historial::Respaldo> lista = historial::leer(historial::archivo(), tipo);
+    ui->botonHistorial->setVisible(!lista.isEmpty());
+    ui->etiquetaUltimo->setVisible(!lista.isEmpty());
+    if (lista.isEmpty())
+        return;
+    const historial::Respaldo &ultimo = lista.first();
+    const QDateTime fecha = QDateTime::fromString(ultimo.fecha, Qt::ISODate).toLocalTime();
+    ui->etiquetaUltimo->setText(tr("Último: %1, %2").arg(historial::resultado(ultimo),
+        fecha.isValid() ? QLocale().toString(fecha, QStringLiteral("ddd dd/MM/yyyy HH:mm")) : ultimo.fecha));
+}
+
+void PaginaRespaldo::verHistorial()
+{
+    HistorialRespaldos ventana(windowTitle(), historial::leer(historial::archivo(), tipo), this);
+    ventana.exec();
 }
 
 PaginaRespaldo::~PaginaRespaldo()
@@ -143,8 +123,9 @@ void PaginaRespaldo::habilitarFormulario(bool habilitado)
     ui->grupoContrasena->setEnabled(habilitado);
     ui->botonEmpezar->setEnabled(habilitado);
     ui->botonCancelar->setEnabled(!habilitado);
-    if (grupoRestaurar)
-        grupoRestaurar->setEnabled(habilitado);
+    if (formularioRestaurar)
+        formularioRestaurar->setEnabled(habilitado);
+    ui->botonVentanaRestaurar->setEnabled(habilitado);
 }
 
 // «Restaurar» de Respaldo-Linux: traer todo o una carpeta o archivo, desde la copia actual o
@@ -152,18 +133,23 @@ void PaginaRespaldo::habilitarFormulario(bool habilitado)
 // Nunca borra nada de esta PC (Respaldo.sh restaura sin --delete y guarda lo que reemplaza).
 void PaginaRespaldo::armarRestaurar()
 {
-    grupoRestaurar = new QGroupBox(tr("Restaurar desde el servidor"), this);
-    auto *formulario = new QFormLayout(grupoRestaurar);
+    ventanaRestaurar = new QDialog(this);
+    ventanaRestaurar->setObjectName(QStringLiteral("ventanaRestaurar"));
+    ventanaRestaurar->setWindowTitle(tr("Restaurar desde el servidor"));
+    auto *columna = new QVBoxLayout(ventanaRestaurar);
+    formularioRestaurar = new QWidget(ventanaRestaurar);
+    auto *formulario = new QFormLayout(formularioRestaurar);
+    formulario->setContentsMargins(0, 0, 0, 0);
 
     auto *explicacion = new QLabel(tr("Trae archivos del respaldo a tu carpeta personal. No borra nada de esta PC: "
                                       "si un archivo ya existe se reemplaza por el del servidor, y el que tenías "
-                                      "queda guardado en ~/.local/share/Arch-Linux-Manager/antes-de-restaurar."), grupoRestaurar);
+                                      "queda guardado en ~/.local/share/Arch-Linux-Manager/antes-de-restaurar."), formularioRestaurar);
     explicacion->setWordWrap(true);
     explicacion->setProperty("secundario", true);
     formulario->addRow(explicacion);
 
     // Qué: todo o una carpeta/archivo (relativo a tu carpeta personal; se puede escribir o elegir)
-    auto *que = new QWidget(grupoRestaurar);
+    auto *que = new QWidget(formularioRestaurar);
     auto *filaQue = new QHBoxLayout(que);
     filaQue->setContentsMargins(0, 0, 0, 0);
     radioTodo = new QRadioButton(tr("Todo"), que);
@@ -197,7 +183,7 @@ void PaginaRespaldo::armarRestaurar()
     formulario->addRow(tr("Qué traer:"), que);
 
     // Desde: la copia actual o una anterior (se buscan con la contraseña)
-    auto *desde = new QWidget(grupoRestaurar);
+    auto *desde = new QWidget(formularioRestaurar);
     auto *filaDesde = new QHBoxLayout(desde);
     filaDesde->setContentsMargins(0, 0, 0, 0);
     comboDesde = new QComboBox(desde);
@@ -209,9 +195,9 @@ void PaginaRespaldo::armarRestaurar()
     filaDesde->addWidget(botonBuscarAnteriores);
     formulario->addRow(tr("Desde:"), desde);
 
-    botonRestaurar = new QPushButton(QIcon::fromTheme(QStringLiteral("document-revert")), tr("Restaurar…"), grupoRestaurar);
+    botonRestaurar = new QPushButton(QIcon::fromTheme(QStringLiteral("document-revert")), tr("Restaurar…"), formularioRestaurar);
     // Ver el respaldo en Dolphin, sin traer nada (solo lectura, por WebDAV)
-    botonDolphin = new QPushButton(QIcon::fromTheme(QStringLiteral("system-file-manager")), tr("Ver en Dolphin"), grupoRestaurar);
+    botonDolphin = new QPushButton(QIcon::fromTheme(QStringLiteral("system-file-manager")), tr("Ver en Dolphin"), formularioRestaurar);
     botonDolphin->setToolTip(tr("Abre el respaldo de este equipo en Dolphin, en solo lectura: podés mirar y copiar "
                                 "archivos sueltos, pero no cambiar ni borrar nada del servidor."));
     auto *filaBoton = new QHBoxLayout;
@@ -219,14 +205,31 @@ void PaginaRespaldo::armarRestaurar()
     filaBoton->addStretch();
     filaBoton->addWidget(botonRestaurar);
     formulario->addRow(filaBoton);
+    columna->addWidget(formularioRestaurar);
+    estadoRestaurar = new QLabel(ventanaRestaurar);
+    estadoRestaurar->setWordWrap(true);
+    estadoRestaurar->setMinimumHeight(2 * estadoRestaurar->fontMetrics().lineSpacing());    // lugar para el aviso, sin achicar lo demás
+    columna->addWidget(estadoRestaurar);
+    auto *cerrar = new QDialogButtonBox(QDialogButtonBox::Close, ventanaRestaurar);
+    cerrar->button(QDialogButtonBox::Close)->setText(tr("Cerrar"));
+    connect(cerrar, &QDialogButtonBox::rejected, ventanaRestaurar, &QDialog::reject);
+    columna->addWidget(cerrar);
+    // Enter en la ruta no aprieta ningún botón (Qt elegiría «Buscar copias anteriores», que cambia el «Desde»)
+    for (QPushButton *boton : ventanaRestaurar->findChildren<QPushButton *>())
+        boton->setAutoDefault(false);
+    connect(ui->botonVentanaRestaurar, &QPushButton::clicked, this, [this] {
+        estadoRestaurar->clear();
+        // El alto que piden los textos en ese ancho (el que calcula Qt solo no cuenta los renglones que bajan)
+        constexpr int ancho = 660;
+        const int alto = ventanaRestaurar->layout()->heightForWidth(ancho);
+        ventanaRestaurar->setMinimumSize(ancho, alto);
+        ventanaRestaurar->resize(ancho, alto);
+        ventanaRestaurar->open();
+    });
 
     connect(botonBuscarAnteriores, &QPushButton::clicked, this, &PaginaRespaldo::buscarAnteriores);
     connect(botonRestaurar, &QPushButton::clicked, this, &PaginaRespaldo::restaurarElegido);
     connect(botonDolphin, &QPushButton::clicked, this, &PaginaRespaldo::verEnDolphin);
-
-    // Debajo de los botones del respaldo
-    auto *principal = qobject_cast<QBoxLayout *>(layout());
-    principal->insertWidget(principal->indexOf(ui->etiquetaEstado), grupoRestaurar);
 }
 
 // Elegir en esta PC la carpeta o el archivo a traer (tiene que estar dentro de tu carpeta personal).
@@ -235,13 +238,13 @@ void PaginaRespaldo::elegirRuta(bool carpeta)
 {
     const QString inicio = QDir::home().filePath(editRuta->text().trimmed());
     const QString elegida = carpeta
-        ? QFileDialog::getExistingDirectory(this, tr("Carpeta a restaurar"), inicio)
-        : QFileDialog::getOpenFileName(this, tr("Archivo a restaurar"), inicio);
+        ? QFileDialog::getExistingDirectory(ventanaRestaurar, tr("Carpeta a restaurar"), inicio)
+        : QFileDialog::getOpenFileName(ventanaRestaurar, tr("Archivo a restaurar"), inicio);
     if (elegida.isEmpty())
         return;
     const QString relativa = QDir::home().relativeFilePath(elegida);
     if (relativa.isEmpty() || relativa == u"." || relativa.startsWith(QStringLiteral("..")) || QDir::isAbsolutePath(relativa)) {
-        QMessageBox::warning(this, windowTitle(), tr("Tiene que ser algo dentro de tu carpeta personal (%1).").arg(QDir::homePath()));
+        QMessageBox::warning(ventanaRestaurar, windowTitle(), tr("Tiene que ser algo dentro de tu carpeta personal (%1).").arg(QDir::homePath()));
         return;
     }
     editRuta->setText(relativa);
@@ -287,7 +290,7 @@ void PaginaRespaldo::restaurarElegido()
         while (ruta.endsWith(u'/'))
             ruta.chop(1);
         if (ruta.isEmpty() || ruta == u"." || ruta.startsWith(QStringLiteral("..")) || ruta.contains(QStringLiteral("/../"))) {
-            tema::mostrarEstado(ui->etiquetaEstado, tr("Escribí la carpeta o el archivo a traer (dentro de tu carpeta personal), o elegí «Todo»."),
+            tema::mostrarEstado(estadoRestaurar, tr("Escribí la carpeta o el archivo a traer (dentro de tu carpeta personal), o elegí «Todo»."),
                                 tema::Estado::Error);
             editRuta->setFocus();
             return;
@@ -297,7 +300,7 @@ void PaginaRespaldo::restaurarElegido()
     const QString queTraer = ruta.isEmpty() ? tr("todo tu respaldo") : tr("«%1»").arg(ruta);
     const QString deDonde = desde == u"actual" ? tr("la copia actual (el último respaldo)")
                                                 : comboDesde->currentText();
-    if (QMessageBox::warning(this, tr("Restaurar"),
+    if (QMessageBox::warning(ventanaRestaurar, tr("Restaurar"),
             tr("Se va a traer %1 desde %2 a tu carpeta personal (%3).\n\n"
                "• No se borra nada de esta PC.\n"
                "• Los archivos que ya existan con el mismo nombre se reemplazan por los del servidor; "
@@ -357,6 +360,13 @@ void PaginaRespaldo::iniciar(Operacion cual, const QStringList &argumentosScript
     ui->barraProgreso->show();
     tema::mostrarEstado(ui->etiquetaEstado, tr("Buscando el servidor..."));
     habilitarFormulario(false);
+    // El avance se ve en la página. Solo la búsqueda de copias anteriores sigue en su ventana, que es donde se eligen
+    if (ventanaRestaurar) {
+        if (cual == Operacion::Anteriores)
+            tema::mostrarEstado(estadoRestaurar, tr("Buscando copias anteriores..."));
+        else
+            ventanaRestaurar->close();
+    }
 
     // Un QProcess nuevo por respaldo; se borra solo al terminar
     proceso = new QProcess(this);
@@ -444,6 +454,12 @@ void PaginaRespaldo::terminoProceso(int codigo, QProcess::ExitStatus estado)
     proceso = nullptr;
     habilitarFormulario(true);
     ui->etiquetaArchivo->clear();
+    if (operacion == Operacion::Anteriores && ventanaRestaurar) {
+        if (codigo == 0 && !cancelado)
+            tema::mostrarEstado(estadoRestaurar, mensajeFinal, tema::Estado::Ok);
+        else
+            ventanaRestaurar->close();      // qué falló, y si hace falta la contraseña, se ve en la página
+    }
 
     // Minecraft con servidores encendidos: se pregunta y, si se acepta, se repite forzando
     if (codigo == 4 && !cancelado) {

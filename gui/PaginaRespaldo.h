@@ -11,7 +11,8 @@
 #include <QWidget>
 
 class QComboBox;
-class QGroupBox;
+class QDialog;
+class QLabel;
 class QLineEdit;
 class QPushButton;
 class QRadioButton;
@@ -48,7 +49,7 @@ private:
 
     void iniciar(Operacion cual, const QStringList &argumentosScript);
     bool tomarContrasena();
-    // «Restaurar desde el servidor» (solo en Respaldo-Linux): todo o una carpeta/archivo, desde la
+    // Ventana «Restaurar desde el servidor» (solo en Respaldo-Linux): todo o una carpeta/archivo, desde la
     // copia actual o desde una anterior
     void armarRestaurar();
     void elegirRuta(bool carpeta);
@@ -58,7 +59,8 @@ private:
     void procesarEvento(const QString &linea);
     void anotar(const QString &texto);
     void habilitarFormulario(bool habilitado);
-    void cargarHistorial();
+    void cargarHistorial();      // el último, en un renglón
+    void verHistorial();         // todos, en su ventana
 
     Ui::PaginaRespaldo *ui;
     QString tipo;
@@ -70,7 +72,10 @@ private:
     bool cancelado = false;
     Operacion operacion = Operacion::Respaldo;
 
-    QGroupBox *grupoRestaurar = nullptr;
+    // «Restaurar archivos…»: en su ventana (en la página no entraba todo en una pantalla baja)
+    QDialog *ventanaRestaurar = nullptr;
+    QWidget *formularioRestaurar = nullptr;
+    QLabel *estadoRestaurar = nullptr;
     QRadioButton *radioTodo = nullptr;
     QRadioButton *radioSolo = nullptr;
     QLineEdit *editRuta = nullptr;

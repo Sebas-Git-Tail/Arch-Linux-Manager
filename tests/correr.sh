@@ -1043,8 +1043,14 @@ SH
     salida=$(RESP linux); codigo=$?
     igual "primer respaldo" "$codigo|$(cat "$DL/a.txt" 2>/dev/null)" "0|uno"
     grep -qx "ANTERIORES 0" <<< "$salida" && ok "primer respaldo: nada a «anteriores»" || mal "ANTERIORES 0" "$salida"
+    dato() { tail -n1 "$historial" | cut -f7 | tr '|;' '\n\n' | sed -n "s/^$1=//p" | head -n1; }
+    grep -q '^ARCHIVO \(Number of\|Total \|Literal\|Matched\|File list\)' <<< "$salida" && mal "el resumen de rsync sale como archivos" || ok "el resumen de rsync no se muestra como archivos"
+    igual "el historial anota los datos de la copia" "$(dato etapa)|$(dato nuevos)|$(dato cambiados)|$(dato borrados)|$(dato codigo)" "Respaldando|$(find "$HR" -type f -not -path '*/.local/*' -not -path '*/.config/*' | wc -l)|0|0|0"
     echo segunda > "$HR/a.txt"; rm "$HR/dir/b.txt"
     salida=$(RESP linux)
+    igual "el historial distingue cambiados y borrados" "$(dato cambiados)|$(dato borrados)" "1|1"
+    [[ "$(dato tamano)" =~ ^[0-9] && "$(dato segundos)" =~ ^[0-9]+$ && "$(dato transferido)" == *enviados ]] \
+        && ok "el historial anota tamaño, tiempo y lo enviado" || mal "datos de la copia" "$(tail -n1 "$historial")"
     F=$(ls "$AN" 2>/dev/null | head -1)
     [[ "$F" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}$ ]] && ok "copia anterior con fecha, al lado del destino (Linux.anteriores/$F)" || mal "carpeta de anteriores" "$(ls -R "$SRV" | head)"
     igual "el espejo sigue como antes (borra y actualiza)" "$(cat "$DL/a.txt")|$([[ -e "$DL/dir/b.txt" ]] && echo está || echo borrado)" "segunda|borrado"
