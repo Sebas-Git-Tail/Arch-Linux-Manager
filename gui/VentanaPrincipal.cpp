@@ -16,6 +16,7 @@
 #include "PaginaNotificacion.h"
 #include "PaginaTutoriales.h"
 #include "ProcesoLogica.h"
+#include "Semaforo.h"
 #include "Terminal.h"
 
 #include <QCloseEvent>
@@ -25,7 +26,9 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QScrollArea>
+#include <QStandardPaths>
 #include <QTimer>
 
 #include <algorithm>
@@ -108,6 +111,12 @@ VentanaPrincipal::VentanaPrincipal(const QString &base, QWidget *parent)
             it.value() = new Desplazable(it.value(), this);
         ui->paginas->addWidget(it.value());
     }
+    pedirAltoSolo(ui->paginas->currentWidget());
+
+    // El semáforo se crea una sola vez; construirSecciones() lo pone arriba de las tarjetas de «General»
+    semaforo = new Semaforo(logica, this);
+    semaforo->hide();
+    connect(semaforo, &Semaforo::tocada, this, &VentanaPrincipal::mostrarLuz);
 
     connect(ui->listaSecciones, &QListWidget::currentRowChanged, this, &VentanaPrincipal::cambiarSeccion);
     connect(ui->botonVolver, &QPushButton::clicked, this, &VentanaPrincipal::volver);
@@ -144,6 +153,14 @@ void VentanaPrincipal::closeEvent(QCloseEvent *evento)
     evento->accept();
 }
 
+// Al volver a la ventana (p. ej. después de actualizar en la terminal) se vuelven a mirar las luces
+void VentanaPrincipal::changeEvent(QEvent *evento)
+{
+    QWidget::changeEvent(evento);
+    if (evento->type() == QEvent::ActivationChange && isActiveWindow())
+        semaforo->comprobarSiPasaron(10);
+}
+
 // Variables para los scripts: las rutas ya las exportó main.cpp; se suma si el servidor responde
 QProcessEnvironment VentanaPrincipal::entornoScripts() const
 {
@@ -156,6 +173,7 @@ void VentanaPrincipal::comprobarEntorno(bool refrescar)
 {
     if (procesoEntorno.state() != QProcess::NotRunning)
         return;
+    semaforo->comprobar();
     ui->botonRefrescar->setEnabled(false);
     tema::mostrarEstado(ui->etiquetaEstado, tr("Comprobando la computadora y el servidor…"));
 
@@ -299,6 +317,8 @@ void VentanaPrincipal::construirSecciones()
 
     const QSignalBlocker bloqueo(ui->listaSecciones);
     ui->listaSecciones->clear();
+    semaforo->hide();
+    semaforo->setParent(this);    // que no se borre con la página vieja
     for (QWidget *pagina : std::as_const(paginasSeccion)) {
         ui->paginas->removeWidget(pagina);
         pagina->deleteLater();
@@ -316,7 +336,7 @@ void VentanaPrincipal::construirSecciones()
         if (visibles.isEmpty())
             continue;    // una sección sin opciones no se muestra (como pasaba con los menús)
 
-        QWidget *pagina = crearPaginaSeccion(visibles);
+        QWidget *pagina = crearPaginaSeccion(visibles, seccion.id == u"general" ? semaforo : nullptr);
         pagina->setWindowTitle(seccion.titulo);
         ui->paginas->addWidget(pagina);
         paginasSeccion.insert(seccion.id, pagina);
@@ -335,20 +355,27 @@ void VentanaPrincipal::construirSecciones()
         cambiarSeccion(fila);
 }
 
-// Página con una tarjeta (ícono, título y descripción) por acción, en dos columnas
-QWidget *VentanaPrincipal::crearPaginaSeccion(const QList<Accion> &lista)
+// Página con una tarjeta (ícono, título y descripción) por acción, en dos columnas. «arriba» va antes de las
+// tarjetas y se desplaza con ellas: así no agranda el alto mínimo de la ventana
+QWidget *VentanaPrincipal::crearPaginaSeccion(const QList<Accion> &lista, Semaforo *arriba)
 {
     auto *contenido = new QWidget;
     contenido->setObjectName(QStringLiteral("contenidoSeccion"));
     auto *grilla = new QGridLayout(contenido);
     grilla->setContentsMargins(0, 4, 4, 0);
     grilla->setSpacing(10);
+    int primera = 0;
+    if (arriba) {
+        grilla->addWidget(arriba, 0, 0, 1, 2);
+        arriba->setVisible(arriba->hayLuces());
+        primera = 1;
+    }
 
     for (qsizetype i = 0; i < lista.size(); ++i) {
         const Accion accion = lista.at(i);
         auto *tarjeta = new tema::TarjetaAccion(accion.icono, accion.titulo, accion.descripcion, contenido);
         connect(tarjeta, &tema::TarjetaAccion::clicked, this, [this, accion] { lanzar(accion); });
-        grilla->addWidget(tarjeta, static_cast<int>(i / 2), static_cast<int>(i % 2));
+        grilla->addWidget(tarjeta, primera + static_cast<int>(i / 2), static_cast<int>(i % 2));
     }
     grilla->setColumnStretch(0, 1);
     grilla->setColumnStretch(1, 1);
@@ -373,11 +400,70 @@ void VentanaPrincipal::volver()
     cambiarSeccion(ui->listaSecciones->currentRow());
 }
 
+// El alto mínimo de la ventana es el de la página que se ve. Si no, cuentan todas, también las que esa computadora ni
+// muestra: por la de Minecraft la ventana no bajaba de 752 y no entraba entera en una pantalla de 768.
+void VentanaPrincipal::pedirAltoSolo(const QWidget *visible)
+{
+    for (int i = 0; i < ui->paginas->count(); ++i) {
+        QWidget *pagina = ui->paginas->widget(i);
+        QSizePolicy politica = pagina->sizePolicy();
+        politica.setVerticalPolicy(pagina == visible ? QSizePolicy::Preferred : QSizePolicy::Ignored);
+        pagina->setSizePolicy(politica);
+    }
+    ui->paginas->updateGeometry();    // las escondidas no avisan solas
+}
+
 void VentanaPrincipal::mostrarPagina(QWidget *pagina, const QString &titulo, bool conVolver)
 {
+    pedirAltoSolo(pagina);
     ui->paginas->setCurrentWidget(pagina);
     ui->etiquetaTitulo->setText(titulo);
     ui->botonVolver->setVisible(conVolver);
+}
+
+// Al tocar una luz: qué significa y, si se puede hacer algo desde acá, los botones para hacerlo
+void VentanaPrincipal::mostrarLuz(const Luz &luz)
+{
+    QMessageBox caja(this);
+    caja.setWindowTitle(luz.titulo());
+    caja.setText(QStringLiteral("<b>%1</b>").arg(luz.corto.toHtmlEscaped()));
+    caja.setIconPixmap(tema::pixmap(luz.estado == tema::Estado::Ok      ? QStringLiteral("listo")
+                                    : luz.estado == tema::Estado::Aviso ? QStringLiteral("aviso")
+                                    : luz.estado == tema::Estado::Error ? QStringLiteral("error")
+                                                                        : QStringLiteral("info"),
+                                    40, tema::color(luz.estado), devicePixelRatioF()));
+    QString detalle = luz.detalle;
+
+    // Las mismas acciones de las tarjetas, si en esta computadora se ven
+    QStringList destinos;
+    if (luz.id == u"actualizaciones")
+        destinos << QStringLiteral("General/Actualizar.sh");
+    else if (luz.id == u"respaldo" || (luz.id == u"discos" && luz.hayQueMirar()))
+        destinos << QStringLiteral("respaldo-linux") << QStringLiteral("respaldo-carina");
+    QList<QPair<QAbstractButton *, Accion>> botones;
+    const QList<Accion> todas = acciones();
+    for (const Accion &accion : todas) {
+        if (destinos.contains(accion.destino) && accion.visible(entorno))
+            botones << qMakePair(caja.addButton(accion.titulo, QMessageBox::ActionRole), accion);
+    }
+    if (destinos.contains(u"respaldo-linux") && !entorno.servidor)
+        detalle += QStringLiteral("\n\n") + tr("Ahora no hay conexión con el servidor, así que el respaldo hay que hacerlo más tarde.");
+
+    QPushButton *verLugar = nullptr;
+    const QString filelight = QStandardPaths::findExecutable(QStringLiteral("filelight"));
+    if (luz.id == u"lugar" && !filelight.isEmpty())
+        verLugar = caja.addButton(tr("Ver qué ocupa lugar"), QMessageBox::ActionRole);
+
+    caja.setInformativeText(detalle);
+    caja.setDefaultButton(caja.addButton(QMessageBox::Close));
+    caja.exec();
+
+    if (verLugar && caja.clickedButton() == verLugar && !QProcess::startDetached(filelight, {QDir::homePath()}))
+        avisar(tr("No se pudo abrir %1.").arg(filelight), tema::Estado::Error);
+    for (const auto &[boton, accion] : std::as_const(botones)) {
+        if (caja.clickedButton() == boton)
+            lanzar(accion);
+    }
 }
 
 void VentanaPrincipal::lanzar(const Accion &accion)

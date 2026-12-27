@@ -19,6 +19,8 @@
 namespace Ui { class VentanaPrincipal; }
 
 class QLabel;
+class Semaforo;
+struct Luz;
 
 class VentanaPrincipal : public QWidget
 {
@@ -31,6 +33,7 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *evento) override;
+    void changeEvent(QEvent *evento) override;
 
 private slots:
     void comprobarEntorno(bool refrescar = false);
@@ -40,11 +43,13 @@ private slots:
 
 private:
     void construirSecciones();
-    QWidget *crearPaginaSeccion(const QList<Accion> &lista);
+    QWidget *crearPaginaSeccion(const QList<Accion> &lista, Semaforo *arriba);
     void lanzar(const Accion &accion);
+    void pedirAltoSolo(const QWidget *visible);
     void mostrarPagina(QWidget *pagina, const QString &titulo, bool conVolver);
     void avisar(const QString &texto, tema::Estado estado = tema::Estado::Neutro);
     void mostrarEstado();
+    void mostrarLuz(const Luz &luz);
     void armarMenuEquipo();
     void elegirEquipo(const QString &equipo);
     QProcessEnvironment entornoScripts() const;
@@ -52,6 +57,7 @@ private:
     Ui::VentanaPrincipal *ui;
     QLabel *chipEquipo;                        // abajo: qué computadora es
     QLabel *chipServidor;                      // abajo: si el servidor responde
+    Semaforo *semaforo;                        // arriba de las tarjetas de «General», en su misma página
     QString base;
     Entorno entorno;
     QProcess procesoEntorno;

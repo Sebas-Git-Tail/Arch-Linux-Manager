@@ -11,6 +11,7 @@
 I keep Arch Linux running on several family PCs. This panel turns the things they need into buttons, so nobody has to open a terminal or remember commands.
 
 ### Features
+- **Traffic light on the home page**: green, yellow or red for the last backup, free disk space, overdue updates and disk health, read without a password.
 - **System updates** in a terminal window (pacman plus the AUR apps that are already installed).
 - **AUR apps without an AUR helper**: one-click install and update for a curated list (Vesktop, Heroic, PCSX2…).
 - **Backups to a home server** over SSH and rsync, with previous versions, restoring a whole folder or a single file, and a read-only "browse my backup" view. Each PC gets its own restricted SSH key that can only reach its own backup.
@@ -56,6 +57,7 @@ PATH=$PWD/build:$PATH BASE=$PWD/src/Resources ./Arch-Linux-Manager.sh   # run wi
 Mantengo Arch Linux en varias computadoras de la familia. Este panel convierte lo que necesitan en botones, así nadie tiene que abrir una terminal ni acordarse de comandos.
 
 ### Qué hace
+- **Semáforo en la portada**: verde, amarillo o rojo para el último respaldo, el lugar en el disco, las actualizaciones atrasadas y la salud de los discos, sin pedir contraseña.
 - **Actualizar el sistema** en una terminal (pacman y las apps del AUR que ya están instaladas).
 - **Apps del AUR sin ayudante**: instalar y actualizar con un clic una lista elegida (Vesktop, Heroic, PCSX2…).
 - **Respaldos a un servidor de la casa** por SSH y rsync, con versiones anteriores, restaurar todo, una carpeta o un archivo, y una vista de solo lectura del respaldo. Cada PC tiene su propia llave SSH limitada, que solo llega a su respaldo.

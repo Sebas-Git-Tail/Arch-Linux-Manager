@@ -33,6 +33,7 @@ add_executable(Arch-Linux-Manager-Qt
     PaginaRespaldo.cpp PaginaRespaldo.h PaginaRespaldo.ui
     HistorialRespaldos.cpp HistorialRespaldos.h
     Desplazable.cpp Desplazable.h
+    Semaforo.cpp Semaforo.h
     PaginaSteam.cpp PaginaSteam.h PaginaSteam.ui
     PaginaAndroid.cpp PaginaAndroid.h PaginaAndroid.ui
     PaginaMinecraft.cpp PaginaMinecraft.h

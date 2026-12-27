@@ -5,7 +5,7 @@
 # Datos del paquete: nombre, versión del programa (pkgver) y número de compilación
 # de esa misma versión (pkgrel)
 pkgname=Arch-Linux-Manager
-pkgver=4.25.0
+pkgver=4.26.0
 pkgrel=1
 pkgdesc="A useful set of GUI scripts for Arch Linux"
 # Ya no es «any»: la ventana Qt (gui/) se compila para cada procesador
@@ -52,6 +52,9 @@ makedepends=('cmake' 'ninja')
 # Opcional: sin Tailscale los respaldos solo funcionan dentro de la red de casa
 optdepends=(
     'tailscale: Para los respaldos fuera de la red local'
+    # viene con KDE; sin él, el semáforo de la portada no sabe cómo están los discos (Logica/Salud.sh)
+    'udisks2: Salud de los discos en la portada'
+    'filelight: Ver qué ocupa lugar en el disco'
     # Actualizar Arch, Apps del AUR, Playit y las consolas de Minecraft se abren en una terminal: konsole
     # si está; si no, $TERMINAL, xdg-terminal-exec, kgx, gnome-terminal, alacritty, kitty o xterm (Common/Terminal.sh)
     'konsole: Terminal preferida (sin ella se usa otra que esté instalada)'

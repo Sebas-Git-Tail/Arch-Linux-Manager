@@ -3,6 +3,17 @@
 Lo que cambió en cada versión. El Manager lo muestra la primera vez que se abre una versión nueva y siempre
 desde el botón del regalito. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 4.26.0 (27/12/2026)
+- Nuevo: un semáforo en la portada. Muestra en verde, amarillo o rojo cuándo fue el último respaldo, cuánto lugar queda
+  en el disco, cuándo se actualizó la computadora y si los discos están sanos. Si está todo verde, no hay nada que mirar.
+- Tocando una luz se ve qué significa y, si hace falta, el botón para resolverlo.
+- Si una actualización se cortó por la mitad, por ejemplo porque se fue la luz, ahora avisa.
+- Arreglado: en pantallas chicas la ventana quedaba más alta que la pantalla.
+- [Sebastián] Logica/Salud.sh, solo lectura y sin contraseña ni red. Respaldo y actualizaciones: amarillo a los 16 días y
+  rojo a los 46. Lugar: amarillo con menos del 15 % y de 50 GB, rojo con menos del 10 % y de 5 GB. Discos: SMART por
+  udisks2, sin los USB. El respaldo sale del historial y las actualizaciones, de pacman.log.
+- [Sebastián] El alto mínimo de la ventana es el de la página que se ve: antes contaba también la de Minecraft.
+
 ## 4.25.0 (24/12/2026)
 - En pantallas chicas ya no se encima nada: las páginas tienen un deslizador cuando no entran enteras.
 - Los «Últimos respaldos» se abren en su propia ventana, con todos los que se hicieron y el detalle de cada uno: cuándo

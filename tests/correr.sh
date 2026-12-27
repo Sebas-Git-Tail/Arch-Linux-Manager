@@ -62,6 +62,154 @@ igual "en una PC desconocida tampoco" "$(elegir)" "NO"
 rm -f "$HOME/.config/Manager/Equipo.conf"
 unset MANAGER_MAC_PRUEBA
 
+echo "Salud.sh (el semáforo, con df, pacman y busctl falsos)"
+SAL="$TMP/salud"; mkdir -p "$SAL/bin" "$SAL/casa/.config/Manager" "$SAL/datos/Arch-Linux-Manager"
+cat > "$SAL/bin/df" <<'EOF'
+#!/bin/bash
+printf 'S.ficheros 1B-bloques Disp Montado\n'
+cat "$SAL/df"
+EOF
+cat > "$SAL/bin/pacman" <<'EOF'
+#!/bin/bash
+[[ "$*" == -Qu ]] || exit 9
+cat "$SAL/pendientes" 2>/dev/null; [[ -s "$SAL/pendientes" ]]
+EOF
+printf '#!/bin/bash\n[[ -e "$SAL/trabajando" ]]\n' > "$SAL/bin/pgrep"
+cat > "$SAL/bin/busctl" <<'EOF'
+#!/bin/bash
+case "$*" in
+    *GetManagedObjects*) [[ -s "$SAL/objetos" ]] && cat "$SAL/objetos" ;;
+    *SmartGetAttributes*) [[ -s "$SAL/atributos" ]] && cat "$SAL/atributos" ;;
+    *) exit 9 ;;
+esac
+EOF
+chmod +x "$SAL/bin/"*
+export SAL
+SAL_HIST="$SAL/datos/Arch-Linux-Manager/historial-respaldos.tsv"
+mac_de() { bash -c 'source "$COMMON/MAC.sh"; echo "${!1}"' _ "$1"; }
+mac=$(mac_de MAC_KROCANTE)
+SALUD() {
+    MANAGER_MAC_PRUEBA="$mac" HOME="$SAL/casa" XDG_DATA_HOME="$SAL/datos" PACMAN_LOG="$SAL/pacman.log" \
+        PACMAN_CANDADO="$SAL/db.lck" PATH="$SAL/bin:$PATH" bash "$LOGICA/Salud.sh"
+}
+luz_de() { SALUD | sed -n "s/^LUZ $1\t//p" | cut -f1,2 | tr '\t' ' '; }
+dice() { SALUD | sed -n "s/^LUZ $1\t//p" | cut -f3; }
+atras() { date -d "$1 days ago 12:00" -Iseconds; }
+resp() { printf '%s\t%s\t%s\t60\t1G\tmensaje\t\t\n' "$(atras "$1")" "$2" "$3"; }     # días tipo resultado
+printf '/dev/a 500000000000 200000000000 /\n/dev/a 500000000000 200000000000 /home\n' > "$SAL/df"
+
+igual "sin ningún respaldo: rojo" "$(luz_de respaldo)" "rojo Nunca"
+mac="aa:bb:cc:dd:ee:ff"
+igual "en una computadora ajena sin respaldos no hay luz de respaldo" "$(luz_de respaldo)" ""
+resp 3 linux ok > "$SAL_HIST"
+igual "en una ajena que sí hizo uno, sí" "$(luz_de respaldo)" "verde Hace 3 días"
+mac=$(mac_de MAC_KROCANTE)
+for caso in "0 verde Hoy" "1 verde Ayer" "15 verde Hace 15 días" "16 amarillo Hace 16 días" "45 amarillo Hace 45 días" "46 rojo Hace 46 días" "100 rojo Hace 3 meses"; do
+    resp "${caso%% *}" linux ok > "$SAL_HIST"
+    igual "respaldo de hace ${caso%% *} días" "$(luz_de respaldo)" "${caso#* }"
+done
+{ resp 5 linux ok; resp 2 linux error; } > "$SAL_HIST"
+igual "si el último falló: amarillo" "$(luz_de respaldo)" "amarillo Falló el último"
+[[ "$(dice respaldo)" == *"el último fue el $(date -d '5 days ago' +%d/%m/%Y)"*"no se pudo completar, el $(date -d '2 days ago' +%d/%m/%Y)"* ]] \
+    && ok "cuenta las dos fechas" || mal "fechas del respaldo" "$(dice respaldo)"
+{ resp 5 linux ok; resp 2 linux error; resp 1 linux ok; } > "$SAL_HIST"
+igual "si después salió bien: verde" "$(luz_de respaldo)" "verde Ayer"
+{ resp 5 linux ok; resp 2 linux cancelado; resp 1 restauracion error; resp 0 minecraft ok; } > "$SAL_HIST"
+igual "los cancelados y los de otro tipo no cuentan" "$(luz_de respaldo)" "verde Hace 5 días"
+{ resp 80 linux ok; resp 2 linux error; } > "$SAL_HIST"
+igual "uno viejo sigue en rojo aunque el último haya fallado" "$(luz_de respaldo)" "rojo Hace 2 meses"
+rm -f "$SAL_HIST"; echo 4 > "$SAL/casa/.config/Manager/Contador_Respaldos.conf"
+touch -d "20 days ago" "$SAL/casa/.config/Manager/Contador_Respaldos.conf"
+igual "uno anterior al historial: la fecha del contador" "$(luz_de respaldo)" "amarillo Hace 20 días"
+rm -f "$SAL/casa/.config/Manager/Contador_Respaldos.conf"
+mac=$(mac_de MAC_MAMA)
+{ resp 3 linux ok; resp 30 carina ok; } > "$SAL_HIST"
+igual "en la PC de mamá cuenta el del trabajo si está peor" "$(luz_de respaldo)" "amarillo Hace 30 días"
+{ resp 30 linux ok; resp 3 carina ok; } > "$SAL_HIST"
+igual "y si está mejor, el de siempre" "$(luz_de respaldo)" "amarillo Hace 30 días"
+resp 3 linux ok > "$SAL_HIST"
+igual "si nunca hizo el del trabajo, no molesta" "$(luz_de respaldo)" "verde Hace 3 días"
+mac=$(mac_de MAC_KROCANTE)
+
+G=1073741824
+lugar() { printf '/dev/a %s %s /\n/dev/%s %s %s /home\n' "$(( $1 * G ))" "$(( $2 * G ))" "${3:-a}" "$(( ${4:-$1} * G ))" "$(( ${5:-$2} * G ))" > "$SAL/df"; }
+lugar 465 145; igual "lugar de sobra: verde" "$(luz_de lugar)" "verde 145 GB libres"
+[[ "$(dice lugar)" == "Quedan 145 GB libres de 465 GB en el disco del sistema (31 %)." ]] && ok "el mismo disco se cuenta una vez" || mal "lugar repetido" "$(dice lugar)"
+lugar 465 40; igual "menos del 15 % y de 50 GB: amarillo" "$(luz_de lugar)" "amarillo 40 GB libres"
+lugar 1862 100; igual "un disco grande con 100 GB libres sigue en verde" "$(luz_de lugar)" "verde 100 GB libres"
+lugar 30 10; igual "uno chico con un tercio libre también" "$(luz_de lugar)" "verde 10 GB libres"
+lugar 465 4; igual "menos de 5 GB: rojo" "$(luz_de lugar)" "rojo 4,0 GB libres"
+lugar 465 0; igual "lleno: rojo" "$(luz_de lugar)" "rojo 0,0 GB libres"
+lugar 60 30 b 900 20; igual "con dos discos muestra el que está peor" "$(luz_de lugar)" "amarillo 20 GB libres"
+: > "$SAL/df"; igual "si df no contesta: gris" "$(luz_de lugar)" "gris Sin datos"
+lugar 465 145
+
+igual "sin registro de pacman: gris" "$(luz_de actualizaciones)" "gris Sin datos"
+linea() { printf '[%s] %s\n' "$(date -d "$1 days ago 12:00" +%Y-%m-%dT%H:%M:%S%z)" "$2"; }
+completa() { linea "$1" "[PACMAN] Running 'pacman -Syyuu'"; linea "$1" "[PACMAN] synchronizing package lists"; linea "$1" "[PACMAN] starting full system upgrade"; }
+trans() { linea "$1" "[ALPM] transaction started"; linea "$1" "[ALPM] upgraded algo (1-1 -> 1-2)"; [[ "${2:-}" == cortada ]] || linea "$1" "[ALPM] transaction completed"; }
+suelta() { linea "$1" "[PACMAN] Running 'pacman -S algo'"; trans "$1"; }
+echo "algo 1-1 -> 1-2" > "$SAL/pendientes"
+{ completa 70; trans 70; completa 5; trans 5; suelta 1; } > "$SAL/pacman.log"
+igual "cuenta la última completa, no la de un programa suelto" "$(luz_de actualizaciones)" "verde Hace 5 días"
+{ completa 20; trans 20; completa 1; } > "$SAL/pacman.log"
+igual "si se dijo que no, sigue atrasada" "$(luz_de actualizaciones)" "amarillo Hace 20 días"
+: > "$SAL/pendientes"
+igual "si no había nada nuevo, está al día" "$(luz_de actualizaciones)" "verde Ayer"
+echo "linux 6.1-1 -> 6.2-1 [ignored]" > "$SAL/pendientes"
+igual "lo que se ignora a propósito no cuenta" "$(luz_de actualizaciones)" "verde Ayer"
+{ completa 50; trans 50; } > "$SAL/pacman.log"; echo "algo 1-1 -> 1-2" > "$SAL/pendientes"
+igual "más de 45 días: rojo" "$(luz_de actualizaciones)" "rojo Hace 50 días"
+{ completa 8; trans 8; completa 1; trans 1 cortada; } > "$SAL/pacman.log"
+igual "si se cortó: avisa aunque sea reciente" "$(luz_de actualizaciones)" "amarillo Quedó a medias"
+: > "$SAL/pendientes"
+igual "aunque pacman no vea nada pendiente" "$(luz_de actualizaciones)" "amarillo Quedó a medias"
+touch "$SAL/trabajando"; igual "si pacman está trabajando ahora, no" "$(luz_de actualizaciones)" "verde Hace 8 días"; rm -f "$SAL/trabajando"
+{ completa 8; trans 8; completa 1; trans 1 cortada; completa 0; trans 0; } > "$SAL/pacman.log"
+igual "al volver a actualizar se arregla" "$(luz_de actualizaciones)" "verde Hoy"
+touch -d "1 hour ago" "$SAL/db.lck"
+igual "un corte en los pasos finales deja el candado: avisa" "$(luz_de actualizaciones)" "amarillo Quedó a medias"
+[[ "$(dice actualizaciones)" == *"hay que borrar $SAL/db.lck"* ]] && ok "y dice cómo destrabarlo" || mal "candado" "$(dice actualizaciones)"
+touch "$SAL/trabajando"; igual "con pacman trabajando el candado es normal" "$(luz_de actualizaciones)" "verde Hoy"
+rm -f "$SAL/trabajando" "$SAL/db.lck"
+echo "algo 1-1 -> 1-2" > "$SAL/pendientes"
+{ linea 30 "[PACMAN] Running 'pacman -r /mnt -Sy base'"; trans 30; } > "$SAL/pacman.log"
+igual "recién instalado y nunca actualizado: desde la instalación" "$(luz_de actualizaciones)" "amarillo Hace 30 días"
+sed -i 's/T\([0-9][0-9]:[0-9][0-9]\):[0-9]*[-+][0-9]*\]/ \1]/' "$SAL/pacman.log"
+igual "entiende el formato viejo del registro" "$(luz_de actualizaciones)" "amarillo Hace 30 días"
+
+igual "sin udisks2: gris" "$(luz_de discos)" "gris Sin datos"
+# disco NOMBRE GIRO BUS «interfaz» «propiedades»: un objeto como los que da udisks2
+disco() {
+    printf '"/d/%s":{"org.freedesktop.UDisks2.Drive":{"Model":{"type":"s","data":"%s"},"RotationRate":{"type":"i","data":%s},"ConnectionBus":{"type":"s","data":"%s"},"Removable":{"type":"b","data":false}},"org.freedesktop.UDisks2.%s":{%s}}' "$@" | sed 's/_/ /g; s/\/d\/\([^"]*\) /\/d\/\1_/'
+}
+ata() { printf '"SmartUpdated":{"type":"t","data":%s},"SmartFailing":{"type":"b","data":%s},"SmartNumAttributesFailing":{"type":"i","data":0},"SmartNumAttributesFailedInThePast":{"type":"i","data":1},"SmartNumBadSectors":{"type":"x","data":%s}' "$1" "$2" "$3"; }
+nvme() { printf '"SmartUpdated":{"type":"t","data":9},"SmartCriticalWarning":{"type":"as","data":[%s]}' "$1"; }
+objetos() { local IFS=,; printf '{"type":"a{oa{sa{sv}}}","data":[{%s}]}\n' "$*" > "$SAL/objetos"; }
+atributos() { printf '{"type":"a{sv}","data":[{"percent_used":{"type":"y","data":%s},"media_errors":{"type":"t","data":%s}}]}\n' "$1" "$2" > "$SAL/atributos"; }
+sano=$(disco HDD_1 HDD_1 7200 "" Drive.Ata "$(ata 9 false 0)")
+atributos 4 0
+objetos "$sano"; igual "un disco sano: verde" "$(luz_de discos)" "verde Sano"
+objetos "$sano" "$(disco SSD_2 SSD_2 0 "" NVMe.Controller "$(nvme "")")"
+igual "dos discos sanos: verde" "$(luz_de discos)" "verde Sanos"
+atributos 93 0; igual "un SSD muy gastado: amarillo" "$(luz_de discos)" "amarillo Para vigilar"
+[[ "$(dice discos)" == "El SSD SSD 2 ya usó el 93 % de la vida"* ]] && ok "dice cuál y por qué" || mal "detalle del disco" "$(dice discos)"
+atributos 4 2; igual "un SSD con errores de lectura: amarillo" "$(luz_de discos)" "amarillo Para vigilar"
+rm -f "$SAL/atributos"; igual "si no da el desgaste, alcanza con lo demás" "$(luz_de discos)" "verde Sanos"
+objetos "$sano" "$(disco SSD_2 SSD_2 0 "" NVMe.Controller "$(nvme '"degraded"')")"
+igual "un SSD que avisa que falla: rojo" "$(luz_de discos)" "rojo En riesgo"
+objetos "$(disco HDD_1 HDD_1 7200 "" Drive.Ata "$(ata 9 false 3)")"
+igual "sectores dañados: amarillo" "$(luz_de discos)" "amarillo Para vigilar"
+objetos "$(disco HDD_1 HDD_1 7200 "" Drive.Ata "$(ata 9 true 3)")"
+igual "SMART dice que falla: rojo" "$(luz_de discos)" "rojo En riesgo"
+objetos "$sano" "$(disco USB_3 USB_3 5400 usb Drive.Ata "$(ata 9 true 9)")"
+igual "los discos USB no se miran" "$(luz_de discos)" "verde Sano"
+objetos "$(disco HDD_1 HDD_1 7200 "" Drive.Ata "$(ata 0 false 0)")"
+igual "uno que no informa su salud: gris" "$(luz_de discos)" "gris Sin datos"
+echo "no es json" > "$SAL/objetos"; igual "una respuesta rota: gris" "$(luz_de discos)" "gris Sin datos"
+igual "siempre cuatro luces de cuatro campos" "$(SALUD | awk -F'\t' 'NF == 4' | wc -l)" "4"
+unset SAL
+
 echo "Servidor.sh y servidor.json"
 cache="$XDG_CACHE_HOME/Arch-Linux-Manager/servidor.json"
 mkdir -p "$(dirname "$cache")"
