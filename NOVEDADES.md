@@ -9,9 +9,9 @@ desde el botón del regalito. Los cambios marcados [Sebastián] solo aparecen en
 - Claude está ahora en la pestaña «Otros».
 - Al instalar Impresoras o Escáneres también queda lista la búsqueda en la red de la casa.
 - Si un programa no se puede instalar porque falta actualizar la computadora, ofrece hacer las dos cosas juntas.
-- [Sebastián] Los mismos programas que ofrece la ISO, en Common/Catalogo.sh (categoría, origen y quién ve cada uno). Mamá
-  y la tía ven Navegadores, Oficina, Impresoras, Fuentes y Claude. Los de Arch se instalan con General/Programas-instalar.sh
-  (pacman -S; nunca un -Sy suelto) y los del AUR, como siempre. Steam suma los drivers de 32 bits de la placa.
+- [Sebastián] Los mismos programas que ofrece la ISO, en Common/Catalogo.sh (categoría, origen y qué equipos ven cada
+  uno). Los de Arch se instalan con General/Programas-instalar.sh (pacman -S; nunca un -Sy suelto) y los del AUR, como
+  siempre. Steam suma los drivers de 32 bits de la placa.
 - [Sebastián] ElyPrismLauncher se discontinuó: en su lugar va el que recomienda, Freesm Launcher (freesmlauncher-bin).
 - [Sebastián] LibreWolf se instala de fábrica: la configuración de la ISO (extensiones, Brave) solo la pone la ISO.
 
