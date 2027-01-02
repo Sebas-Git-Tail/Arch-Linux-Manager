@@ -1,7 +1,7 @@
 #!/bin/bash
 # Abre un comando en una ventana de terminal, sin depender de konsole: usa la primera que haya de
 # konsole, $TERMINAL, xdg-terminal-exec, kgx (Consola de GNOME), gnome-terminal, alacritty, kitty
-# y xterm. Lo usan la ventana (Actualizar Arch, Apps del AUR, Playit) y Logica/Minecraft.sh.
+# y xterm. Lo usan la ventana (Actualizar Arch, Instalar programas, Playit) y Logica/Minecraft.sh.
 #
 # Uso: Terminal.sh [--esperar] [--titulo TEXTO] [--carpeta DIR] -- COMANDO [ARGUMENTOS...]
 #      Terminal.sh --cual        dice qué terminal se usaría (sale con 1 si no hay ninguna)

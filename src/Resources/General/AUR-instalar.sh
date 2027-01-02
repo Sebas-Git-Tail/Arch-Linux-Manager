@@ -1,6 +1,6 @@
 #!/bin/bash
-# Instala o actualiza apps del AUR sin yay ni paru. Lo abre en una terminal (konsole u otra) la página «Apps del AUR»
-# y también Actualizar.sh al final (con --sin-pausa). Para cada paquete:
+# Instala o actualiza apps del AUR sin yay ni paru. Lo llaman, en una terminal, Programas-instalar.sh (la página
+# «Instalar programas») y Actualizar.sh al final, los dos con --sin-pausa. Para cada paquete:
 #   1. baja del AUR la carpeta del paquete (PKGBUILD y lo que lo acompaña);
 #   2. en las computadoras de Sebastián muestra qué cambió desde la última instalación y pregunta
 #      (el AUR lo mantienen usuarios: así se ve si alguien metió algo raro);
@@ -8,7 +8,7 @@
 #   4. hace los ajustes propios de la app, si tiene (aur_despues_de_instalar: el perfil de PSeInt).
 #
 # Uso: AUR-instalar.sh [--sin-pausa] paquete...
-# Solo acepta las apps de este equipo (Common/AUR.sh). Código de salida: 0 todas bien, 1 alguna
+# Solo acepta las apps de este equipo (Common/Catalogo.sh). Código de salida: 0 todas bien, 1 alguna
 # falló, 2 error de uso.
 
 set -uo pipefail

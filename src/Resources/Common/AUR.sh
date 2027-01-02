@@ -2,39 +2,23 @@
 # Se incluye con source (después de Equipo.sh). Las apps del AUR que el Manager instala y
 # actualiza sin yay ni paru: baja el PKGBUILD del AUR y lo arma con makepkg (para eso hacen
 # falta fakeroot y debugedit, que General/AUR-instalar.sh instala si no están).
+# Cuáles son y quién ve cada una: Common/Catalogo.sh (las de origen «aur»).
 #
-# Quién ve cada una (pedido de Sebastián, 19/11/2026):
-#   pc, instituto    todas (Playit solo acá: el túnel de los servidores de Minecraft)
-#   mama, krocante   solo Claude
-#   otra             todas menos Claude, Playit y PSeInt
 # PSeInt se agregó el 28/11/2026, solo para el instituto, con el perfil de lenguaje de Sebastián.
-# Vesktop se agregó el 15/12/2026 (pedido de Sebastián), con los mismos equipos que Equibop.
-# PCSX2 se agregó el 15/12/2026 (pedido de Sebastián), con los mismos equipos que Heroic. Es
-# pcsx2-latest-bin y no pcsx2: ese se compila y depende de rapidyaml, que no está en los repos
-# oficiales (acá solo se instalan dependencias oficiales). El -latest-bin arma el AppImage oficial
-# de PCSX2 y, al armarse, baja la última versión aunque el AUR muestre una más vieja.
+# PCSX2 es pcsx2-latest-bin y no pcsx2: ese se compila y depende de rapidyaml, que no está en los
+# repos oficiales (acá solo se instalan dependencias oficiales). El -latest-bin arma el AppImage
+# oficial de PCSX2 y, al armarse, baja la última versión aunque el AUR muestre una más vieja.
 
-# paquete|nombre|descripción|equipos (separados por comas)
-AUR_APPS=(
-    "claude-desktop|Claude|App de escritorio de Claude: chat, Cowork y Claude Code.|pc,instituto,mama,krocante"
-    "equibop-bin|Equibop|Discord con Equicord (temas y complementos).|pc,instituto,otra"
-    "vesktop-bin|Vesktop|Discord con Vencord (temas y complementos); comparte pantalla con sonido.|pc,instituto,otra"
-    "heroic-games-launcher-bin|Heroic Games Launcher|Juegos de Epic, GOG y Amazon.|pc,instituto,otra"
-    "pcsx2-latest-bin|PCSX2|Emulador de PlayStation 2.|pc,instituto,otra"
-    "lcl-gui-bin|Linux Command Library|Referencia de comandos de Linux y machetes.|pc,instituto,otra"
-    "pseint-bin|PSeInt|Pseudocódigo y diagramas de flujo para aprender a programar, con las opciones del lenguaje ya configuradas.|instituto"
-    "playit-bin|Playit|Túnel para que se pueda entrar desde afuera a tus servidores de Minecraft.|pc,instituto"
-)
+source "${COMMON:-$(dirname "${BASH_SOURCE[0]}")}/Catalogo.sh"   # PROGRAMAS, programas_del_equipo
 
 AUR_URL="https://aur.archlinux.org"
 
-# Imprime las líneas de AUR_APPS que corresponden a este equipo
+# Las apps del AUR de este equipo: una línea «paquete|nombre|descripción» por cada una
 aur_apps_del_equipo() {
-    local equipo linea
-    equipo=$(equipo_actual)
-    for linea in "${AUR_APPS[@]}"; do
-        [[ ",${linea##*|}," == *",$equipo,"* ]] && printf '%s\n' "$linea"
-    done
+    local paquete nombre descripcion
+    while IFS='|' read -r _ paquete nombre descripcion _; do
+        printf '%s|%s|%s\n' "$paquete" "$nombre" "$descripcion"
+    done < <(programas_del_equipo aur)
 }
 
 # Verdadero si el paquete es una de las apps de este equipo (solo esas se pueden instalar)
@@ -48,14 +32,10 @@ aur_permitido() {
 
 # Nombre para mostrar de un paquete
 aur_nombre() {
-    local linea resto
-    for linea in "${AUR_APPS[@]}"; do
-        if [[ "${linea%%|*}" == "$1" ]]; then
-            resto=${linea#*|}
-            printf '%s\n' "${resto%%|*}"
-            return 0
-        fi
-    done
+    local paquete nombre
+    while IFS='|' read -r paquete nombre _; do
+        [[ "$paquete" == "$1" ]] && { printf '%s\n' "$nombre"; return 0; }
+    done < <(aur_apps_del_equipo)
     printf '%s\n' "$1"
 }
 

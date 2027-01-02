@@ -1,7 +1,8 @@
 #!/bin/bash
-# Lógica sin interfaz de «Apps del AUR»: qué apps del AUR corresponden a este equipo, qué versión
-# hay instalada y cuál hay en el AUR. Instalar lo hace General/AUR-instalar.sh en una terminal
-# (makepkg pide la contraseña de sudo). La lista de apps y quién ve cada una: Common/AUR.sh.
+# Lógica sin interfaz de las apps del AUR: cuáles corresponden a este equipo, qué versión hay
+# instalada y cuál hay en el AUR. La usan Logica/Programas.sh (la página «Instalar programas») y
+# General/Actualizar.sh. Instalar lo hace General/AUR-instalar.sh en una terminal (makepkg pide la
+# contraseña de sudo). La lista de apps y quién ve cada una: Common/Catalogo.sh.
 #
 # Uso: AUR.sh estado        las apps de este equipo con sus versiones
 #      AUR.sh pendientes    las que están instaladas y tienen versión nueva (Actualizar Arch)

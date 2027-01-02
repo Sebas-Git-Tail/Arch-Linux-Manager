@@ -5,7 +5,7 @@
 # Datos del paquete: nombre, versión del programa (pkgver) y número de compilación
 # de esa misma versión (pkgrel)
 pkgname=Arch-Linux-Manager
-pkgver=4.26.0
+pkgver=4.27.0
 pkgrel=1
 pkgdesc="A useful set of GUI scripts for Arch Linux"
 # Ya no es «any»: la ventana Qt (gui/) se compila para cada procesador
@@ -55,7 +55,7 @@ optdepends=(
     # viene con KDE; sin él, el semáforo de la portada no sabe cómo están los discos (Logica/Salud.sh)
     'udisks2: Salud de los discos en la portada'
     'filelight: Ver qué ocupa lugar en el disco'
-    # Actualizar Arch, Apps del AUR, Playit y las consolas de Minecraft se abren en una terminal: konsole
+    # Actualizar Arch, Instalar programas, Playit y las consolas de Minecraft se abren en una terminal: konsole
     # si está; si no, $TERMINAL, xdg-terminal-exec, kgx, gnome-terminal, alacritty, kitty o xterm (Common/Terminal.sh)
     'konsole: Terminal preferida (sin ella se usa otra que esté instalada)'
     'android-tools: Sección Android (Celular: Apps FOSS y Debloat)'
@@ -64,8 +64,8 @@ optdepends=(
     'prismlauncher: Menú de Minecraft'
     'playit-bin: Opción Playit (túnel para jugar desde afuera)'
     'zstd: Reiniciar mundo (lo guarda comprimido antes de borrarlo)'
-    'fakeroot: Apps del AUR (General/AUR-instalar.sh lo instala si falta)'
-    'debugedit: Apps del AUR (General/AUR-instalar.sh lo instala si falta)'
+    'fakeroot: Programas del AUR (General/AUR-instalar.sh lo instala si falta)'
+    'debugedit: Programas del AUR (General/AUR-instalar.sh lo instala si falta)'
 )
 
 # Nombre que este paquete «provee» para pacman

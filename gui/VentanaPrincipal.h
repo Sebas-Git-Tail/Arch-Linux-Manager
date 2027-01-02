@@ -61,6 +61,7 @@ private:
     QString base;
     Entorno entorno;
     QProcess procesoEntorno;
+    QWidget *volverA = nullptr;                // «Volver» regresa a esta herramienta y no a la sección (GE-Proton)
     QMap<QString, QWidget *> herramientas;     // páginas Qt de las acciones (videos, musica...)
 
     // Páginas que pueden tener algo en curso (descargas, respaldos): al cerrar la

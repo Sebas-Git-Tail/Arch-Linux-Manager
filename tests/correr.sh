@@ -746,16 +746,17 @@ EOF2
 AUR() { PATH="$falso:$PATH" bash "$LOGICA/AUR.sh" "$@"; }
 apps() { AUR estado | sed -n 's/^APP \([^\t]*\).*/\1/p' | tr '\n' ' '; }
 export MANAGER_MAC_PRUEBA="58:11:22:a9:df:de"
-igual "la PC de Sebastián ve las 7 (sin PSeInt)" "$(apps)" "claude-desktop equibop-bin vesktop-bin heroic-games-launcher-bin pcsx2-latest-bin lcl-gui-bin playit-bin "
+navegadores="brave-bin brave-origin-bin google-chrome microsoft-edge-stable-bin"
+igual "la PC de Sebastián ve todas menos PSeInt" "$(apps)" "$navegadores vesktop-bin equibop-bin heroic-games-launcher-bin freesmlauncher-bin pcsx2-latest-bin playit-bin claude-desktop lcl-gui-bin "
 bash "$LOGICA/Entorno.sh" --equipo instituto >/dev/null
-igual "el instituto ve las 7 y PSeInt" "$(apps)" "claude-desktop equibop-bin vesktop-bin heroic-games-launcher-bin pcsx2-latest-bin lcl-gui-bin pseint-bin playit-bin "
+igual "el instituto ve las mismas y PSeInt" "$(apps)" "$navegadores vesktop-bin equibop-bin heroic-games-launcher-bin freesmlauncher-bin pcsx2-latest-bin playit-bin claude-desktop lcl-gui-bin pseint-bin "
 bash "$LOGICA/Entorno.sh" --equipo krocante >/dev/null
-igual "la tía ve solo Claude" "$(apps)" "claude-desktop "
+igual "la tía ve los navegadores y Claude" "$(apps)" "$navegadores claude-desktop "
 bash "$LOGICA/Entorno.sh" --equipo auto >/dev/null
 MANAGER_MAC_PRUEBA="18:c0:4d:a2:fe:e0"
-igual "mamá ve solo Claude" "$(apps)" "claude-desktop "
+igual "mamá ve los navegadores y Claude" "$(apps)" "$navegadores claude-desktop "
 MANAGER_MAC_PRUEBA="aa:bb:cc:dd:ee:ff"
-igual "otra PC ve todas menos Claude, Playit y PSeInt" "$(apps)" "equibop-bin vesktop-bin heroic-games-launcher-bin pcsx2-latest-bin lcl-gui-bin "
+igual "otra PC ve todas menos Claude, Playit y PSeInt" "$(apps)" "$navegadores vesktop-bin equibop-bin heroic-games-launcher-bin freesmlauncher-bin pcsx2-latest-bin lcl-gui-bin "
 MANAGER_MAC_PRUEBA="58:11:22:a9:df:de"
 estado=$(AUR estado)
 igual "informa la versión instalada" "$(grep -P '^APP claude-desktop\t' <<< "$estado" | cut -f4)" "4.4212.0-1"
@@ -764,12 +765,12 @@ igual "Heroic está al día" "$(grep -P '^AUR heroic' <<< "$estado" | cut -f3)" 
 igual "Equibop no está instalado" "$(grep -P '^AUR equibop' <<< "$estado" | cut -f3)" "NO_INSTALADA"
 igual "PCSX2 no está instalado y se ve la versión del AUR" "$(grep -P '^AUR pcsx2-latest-bin\t' <<< "$estado" | cut -f2,3 | tr '\t' ' ')" "2.9.138-1 NO_INSTALADA"
 igual "Vesktop no está instalado y se ve la versión del AUR" "$(grep -P '^AUR vesktop-bin\t' <<< "$estado" | cut -f2,3 | tr '\t' ' ')" "1.7.2-2 NO_INSTALADA"
-# La interfaz (ProcesoLogica) recorta cada línea: a una app no instalada se le va el último campo vacío.
-# PaginaAUR tiene que aceptarla igual (hasta la 4.18.0 exigía 4 campos y no mostraba las no instaladas).
-campos_equibop=$(grep -P '^APP equibop-bin\t' <<< "$estado" | sed 's/^APP //; s/[[:space:]]*$//' | awk -F'\t' '{print NF}')
-igual "una app no instalada llega a la interfaz con 3 campos" "$campos_equibop" "3"
-grep -q 'palabra == u"APP" && campos.size() >= 3' "$RAIZ/gui/PaginaAUR.cpp" \
-    && ok "PaginaAUR muestra las apps no instaladas (acepta 3 campos)" || mal "PaginaAUR exige más campos de los que llegan"
+# La interfaz (ProcesoLogica) recorta cada línea: a un programa no instalado se le va el último campo vacío.
+# PaginaProgramas tiene que aceptarla igual (hasta la 4.18.0 exigía uno más y no mostraba los no instalados).
+campos_equibop=$(PATH="$falso:$PATH" bash "$LOGICA/Programas.sh" estado | grep -P '^APP equibop-bin\t' | sed 's/^APP //; s/[[:space:]]*$//' | awk -F'\t' '{print NF}')
+igual "un programa no instalado llega a la interfaz con 5 campos" "$campos_equibop" "5"
+grep -q 'palabra == u"APP" && campos.size() >= 5' "$RAIZ/gui/PaginaProgramas.cpp" \
+    && ok "PaginaProgramas muestra los no instalados (acepta 5 campos)" || mal "PaginaProgramas exige más campos de los que llegan"
 grep -q '^AUR lcl-gui-bin' <<< "$estado" && mal "acepta una versión con comandos" || ok "ignora una versión con comandos"
 grep -q 'otro-paquete' <<< "$estado" && mal "muestra un paquete que no pidió" || ok "ignora paquetes que no pidió"
 igual "pendientes: solo las instaladas con versión nueva" "$(AUR pendientes | tr '\n' ' ')" "PENDIENTE claude-desktop "
@@ -853,6 +854,134 @@ grep -q 'pseint-bin-20250314' "$FI/instalados" && ! grep -q -- '-debug-' "$FI/in
 bash "$LOGICA/Entorno.sh" --equipo auto >/dev/null
 unset MANAGER_MAC_PRUEBA AUR_RPC_FALSA PSEINT_DIR
 
+echo "Programas.sh: «Instalar programas», por categoría (pacman y AUR falsos)"
+FP="$TMP/falsos-programas"; mkdir -p "$FP"
+cat > "$FP/pacman" <<'SH'
+#!/bin/bash
+# pacman falso. Instalados: $FP/instalados («paquete versión»). Lo que se le pide instalar queda en $FP/pedidos
+FP=$(dirname "$0")
+case "$1" in
+    -Q)  [[ $# -eq 1 ]] && { cat "$FP/instalados"; exit 0; }
+         grep "^$2 " "$FP/instalados" ;;
+    -Qq) [[ $# -eq 1 ]] && { cut -d" " -f1 "$FP/instalados"; exit 0; }
+         grep -q "^$2 " "$FP/instalados" ;;
+    -T)  [[ -e "$FP/con-drivers-32" ]] ;;
+    -Si) for p in "${@:2}"; do
+             [[ "$p" == steam && ! -e "$FP/multilib" ]] && { echo "error: package 'steam' was not found" >&2; continue; }
+             printf 'Repository      : extra\nName            : %s\nVersion         : 2.0-1\n\n' "$p"
+             # En un segundo repositorio, con otra versión: vale la del primero
+             [[ "$p" == krita ]] && printf 'Repository      : otro\nName            : krita\nVersion         : 9.0-1\n\n'
+         done; true ;;
+    -S|-Syu) printf '%s\n' "$*" >> "$FP/pedidos"; [[ "$1" == -Syu || ! -e "$FP/falla" ]] ;;
+    *)   exit 1 ;;
+esac
+SH
+printf '#!/bin/bash\n[[ -e "%s/sin-clave" ]] && exit 1\nexec "$@"\n' "$FP" > "$FP/sudo"
+printf '#!/bin/bash\nprintf "systemctl %%s\\n" "$*" >> "%s/pedidos"\n' "$FP" > "$FP/systemctl"
+chmod +x "$FP"/*
+cat > "$FP/instalados" <<'EOF2'
+krita 2.0-1
+gimp 1.0-1
+ttf-liberation 2.0-1
+print-manager 2.0-1
+cups 2.0-1
+libreoffice-still 1.5-1
+claude-desktop 4.4212.0-1
+EOF2
+export AUR_RPC_FALSA="$TMP/aur.json"
+cat > "$AUR_RPC_FALSA" <<'EOF2'
+{"version":5,"type":"multiinfo","resultcount":2,"results":[
+ {"Name":"claude-desktop","Version":"5.11492.5-1"},
+ {"Name":"freesmlauncher-bin","Version":"12.0.0-1"}]}
+EOF2
+PROG() { PATH="$FP:$PATH" bash "$LOGICA/Programas.sh" "$@"; }
+pestanas() { PROG estado | sed -n 's/^CATEGORIA \([^\t]*\).*/\1/p' | tr '\n' ' '; }
+programas() { PROG estado | sed -n 's/^APP \([^\t]*\).*/\1/p' | tr '\n' ' '; }
+campo() { grep -P "^$1 $2\t" <<< "$estado" | cut -f"$3"; }
+export MANAGER_MAC_PRUEBA="18:c0:4d:a2:fe:e0"
+igual "mamá ve cinco pestañas" "$(pestanas)" "navegadores oficina impresoras fuentes otros "
+igual "en «Otros», mamá ve solo Claude" "$(PROG estado | grep -P '^APP [^\t]*\totros\t' | cut -f1)" "APP claude-desktop"
+mama=$(programas)
+MANAGER_MAC_PRUEBA="58:11:22:a9:df:de"
+bash "$LOGICA/Entorno.sh" --equipo krocante >/dev/null
+igual "la tía ve lo mismo que mamá" "$(programas)" "$mama"
+bash "$LOGICA/Entorno.sh" --equipo auto >/dev/null
+MANAGER_MAC_PRUEBA="aa:bb:cc:dd:ee:ff"
+igual "otra PC ve las diez pestañas" "$(pestanas)" "navegadores oficina discord juegos video diseno celular impresoras fuentes otros "
+grep -qE '(^| )(claude-desktop|playit-bin|pseint-bin) ' <<< "$(programas)" && mal "otra PC no ve Claude, Playit ni PSeInt" || ok "otra PC no ve Claude, Playit ni PSeInt"
+MANAGER_MAC_PRUEBA="58:11:22:a9:df:de"
+estado=$(PROG estado)
+igual "todas las pestañas del catálogo existen" "$(bash -c 'source "$COMMON/Equipo.sh"; source "$COMMON/Catalogo.sh"
+    for l in "${PROGRAMAS[@]}"; do printf "%s\n" "${CATEGORIAS[@]}" | grep -q "^${l%%|*}|" || echo "$l"; done')" ""
+igual "cada programa del catálogo tiene sus 7 campos" "$(bash -c 'source "$COMMON/Equipo.sh"; source "$COMMON/Catalogo.sh"; printf "%s\n" "${PROGRAMAS[@]}"' | awk -F'|' 'NF != 7')" ""
+igual "no hay programas repetidos" "$(bash -c 'source "$COMMON/Equipo.sh"; source "$COMMON/Catalogo.sh"; printf "%s\n" "${PROGRAMAS[@]}"' | cut -d'|' -f2 | sort | uniq -d)" ""
+igual "Krita está al día (vale el primer repositorio)" "$(campo REPO krita 2,3 | tr '\t' ' ')" "2.0-1 AL_DIA"
+igual "GIMP tiene versión nueva" "$(campo REPO gimp 3)" "NUEVA"
+igual "Kdenlive no está instalado" "$(campo REPO kdenlive 3)" "NO_INSTALADA"
+igual "sin multilib, Steam no está en los repositorios" "$(campo REPO steam 2,3 | tr '\t' ' ')" "- NO_ESTA"
+igual "con LibreOffice «still», LibreOffice figura instalado" "$(campo APP libreoffice-fresh 6) $(campo REPO libreoffice-fresh 3)" "1.5-1 AL_DIA"
+igual "Fuentes de Office necesita los tres paquetes" "$(campo APP ttf-carlito 6)|$(campo REPO ttf-carlito 3)" "|NO_INSTALADA"
+igual "Impresoras cuenta sin sus agregados" "$(campo REPO print-manager 3)" "AL_DIA"
+igual "las del AUR también salen" "$(campo AUR claude-desktop 3) $(campo AUR freesmlauncher-bin 3)" "NUEVA NO_INSTALADA"
+igual "las del AUR no repiten la línea APP" "$(grep -c '^APP claude-desktop' <<< "$estado")" "1"
+igual "GE-Proton sin instalar" "$(grep -c '^STEAM geproton$' <<< "$estado")|$(campo APP geproton 6)" "1|"
+mkdir -p "$HOME/.local/share/Steam/compatibilitytools.d/GE-Proton11-1"
+igual "GE-Proton instalado" "$(PROG estado | grep -P '^APP geproton\t' | cut -f6)" "GE-Proton11-1"
+rm -r "$HOME/.local/share/Steam"
+# Lo que lee la ventana: primero la lista entera y después las versiones
+igual "LISTA va después del último APP y antes de las versiones" \
+    "$(cut -d' ' -f1 <<< "$estado" | uniq | tr '\n' ' ')" "CATEGORIA APP LISTA STEAM REPO AUR "
+echo 'no es json' > "$AUR_RPC_FALSA"
+salida=$(PROG estado); igual "sin AUR sale con 1 y deja ver los de Arch" "$?|$(grep -c '^REPO krita' <<< "$salida")|$(grep -c '^ERROR' <<< "$salida")" "1|1|1"
+PROG cualquiera > /dev/null; igual "uso desconocido sale con 2" "$?" "2"
+
+echo "Programas-instalar.sh (pacman, sudo y systemctl falsos: no instala nada)"
+export XDG_CONFIG_HOME="$HOME/.config" NSSWITCH="$TMP/nsswitch.conf" REGLA_DISCOVER="$TMP/polkit/49-discover.rules"
+echo "hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns" > "$NSSWITCH"
+PONER() { : > "$FP/pedidos"; printf '%s\n' "${RESPUESTA:-}" | PATH="$FP:$PATH" bash "$RES/General/Programas-instalar.sh" "$@" > "$TMP/programas.log" 2>&1; }
+pedidos() { tr '\n' ';' < "$FP/pedidos"; }
+PONER kdenlive krita; igual "los de Arch van juntos en un solo pacman" "$?|$(pedidos)" "0|-S --needed --noconfirm kdenlive krita;"
+LANG=es_AR.UTF-8 PONER firefox; igual "Firefox va en español de Argentina" "$(pedidos)" "-S --needed --noconfirm firefox firefox-i18n-es-ar;"
+LANG=es_UY.UTF-8 PONER firefox; igual "y donde no hay uno propio, en el de México" "$(pedidos)" "-S --needed --noconfirm firefox firefox-i18n-es-mx;"
+PONER waydroid; igual "Waydroid deja andando su contenedor" "$(pedidos)" "-S --needed --noconfirm waydroid;systemctl enable --now waydroid-container.service;"
+echo "nss-mdns 1.0-1" >> "$FP/instalados"
+PONER print-manager
+igual "Impresoras: CUPS y la búsqueda en la red" "$(pedidos)" "-S --needed --noconfirm print-manager cups system-config-printer nss-mdns;systemctl enable --now cups.socket;systemctl enable --now avahi-daemon.service;"
+igual "deja abrir las direcciones .local" "$(cat "$NSSWITCH")" "hosts: mymachines mdns_minimal [NOTFOUND=return] resolve [!UNAVAIL=return] files myhostname dns"
+PONER skanlite; igual "no repite mdns_minimal" "$(grep -o mdns_minimal "$NSSWITCH" | wc -l)" "1"
+echo "vulkan-radeon 1.0-1" >> "$FP/instalados"
+PONER steam; igual "Steam suma los drivers de 32 bits de la placa" "$(pedidos)" "-S --needed --noconfirm lib32-mesa lib32-vulkan-radeon steam;"
+sed -i '/^vulkan-radeon/d' "$FP/instalados"
+PONER steam; igual "sin placa conocida, el driver por software" "$(pedidos)" "-S --needed --noconfirm lib32-mesa lib32-vulkan-swrast steam;"
+echo "nvidia-580xx-utils 1.0-1" >> "$FP/instalados"
+PONER steam; grep -q 'lib32-nvidia-580xx-utils' "$TMP/programas.log" && ok "con una NVIDIA vieja avisa qué driver falta" || mal "aviso de NVIDIA vieja" "$(cat "$TMP/programas.log")"
+sed -i '/^nvidia-580xx/d' "$FP/instalados"
+touch "$FP/sin-clave"
+PONER krita; igual "sin la contraseña no llama a pacman ni ofrece actualizar" "$?|$(pedidos)|$(grep -c 'actualizar Arch' "$TMP/programas.log")" "1||0"
+rm "$FP/sin-clave"
+touch "$FP/con-drivers-32"
+PONER steam; igual "con los drivers puestos, solo Steam" "$(pedidos)" "-S --needed --noconfirm steam;"
+PONER discover
+grep -q 'system-update' "$REGLA_DISCOVER" 2>/dev/null && grep -q '^Hidden=true' "$HOME/.config/autostart/org.kde.discover.notifier.desktop" \
+    && ok "Discover no actualiza el sistema, como en la ISO" || mal "regla de Discover" "$(cat "$TMP/programas.log")"
+echo "// cambiada a mano" > "$REGLA_DISCOVER"; PONER discover
+igual "no pisa una regla de Discover que ya está" "$(cat "$REGLA_DISCOVER")" "// cambiada a mano"
+rm -rf "$HOME/.config/autostart"
+touch "$FP/falla"
+RESPUESTA=n PONER krita; igual "si pacman falla y no se quiere actualizar, sale con 1" "$?|$(pedidos)" "1|-S --needed --noconfirm krita;"
+RESPUESTA=s PONER krita; igual "si se acepta, actualiza Arch e instala" "$?|$(pedidos)" "0|-S --needed --noconfirm krita;-Syu --needed krita;"
+: > "$FP/pedidos"; PATH="$FP:$PATH" bash "$RES/General/Programas-instalar.sh" krita < /dev/null > /dev/null 2>&1
+igual "sin nadie que conteste, no actualiza" "$?|$(pedidos)" "1|-S --needed --noconfirm krita;"
+rm "$FP/falla"
+PONER; igual "sin programas sale con 2" "$?" "2"
+PONER yay; igual "rechaza un paquete que no es del catálogo" "$?|$(pedidos)" "2|"
+PONER krita yay; igual "con uno que no es, no instala ninguno" "$?|$(pedidos)" "2|"
+PONER geproton; igual "GE-Proton no va por acá" "$?" "2"
+MANAGER_MAC_PRUEBA="18:c0:4d:a2:fe:e0"
+PONER steam; igual "en la PC de mamá rechaza Steam" "$?" "2"
+PONER okular; igual "en la PC de mamá acepta Okular" "$?" "0"
+unset MANAGER_MAC_PRUEBA AUR_RPC_FALSA NSSWITCH REGLA_DISCOVER XDG_CONFIG_HOME
+
 echo "Terminal.sh (terminales falsas: no abre nada)"
 FT="$TMP/terminales"; mkdir -p "$FT"
 for t in xterm mi-terminal; do
@@ -867,7 +996,7 @@ igual "usa \$TERMINAL (con sus opciones) antes que las otras" "$(cat "$FT/abiert
 igual "\$TERMINAL que no existe se saltea" "$(TERMINAL_CANDIDATAS='$TERMINAL xterm' TERMINAL="no-existe" TERM_SH --cual)" "xterm"
 TERMINAL_CANDIDATAS="no-existe" TERM_SH --cual > /dev/null 2>&1; igual "sin ninguna terminal sale con 127" "$?" "127"
 TERMINAL_CANDIDATAS="xterm" TERM_SH > /dev/null 2>&1; igual "sin comando sale con 2" "$?" "2"
-grep -q '"konsole"' "$RAIZ/gui/VentanaPrincipal.cpp" "$RAIZ/gui/PaginaAUR.cpp" "$RAIZ/gui/Acciones.cpp" \
+grep -q '"konsole"' "$RAIZ/gui/VentanaPrincipal.cpp" "$RAIZ/gui/PaginaProgramas.cpp" "$RAIZ/gui/Acciones.cpp" \
     && mal "la ventana todavía llama a konsole directo" || ok "la ventana no llama a konsole directo"
 grep -q 'setsid -f konsole' "$LOGICA/Minecraft.sh" && mal "Minecraft.sh todavía llama a konsole directo" || ok "Minecraft.sh usa Terminal.sh"
 grep -q "^ *'konsole'$" "$RAIZ/PKGBUILD" && mal "konsole sigue en depends" || ok "konsole pasó a optdepends"

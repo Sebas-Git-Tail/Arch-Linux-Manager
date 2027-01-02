@@ -42,7 +42,7 @@ add_executable(Arch-Linux-Manager-Qt
     PestanasMinecraft.cpp PestanasMinecraft.h
     PaginaTutoriales.cpp PaginaTutoriales.h PaginaTutoriales.ui
     PaginaNotificacion.cpp PaginaNotificacion.h PaginaNotificacion.ui
-    PaginaAUR.cpp PaginaAUR.h
+    PaginaProgramas.cpp PaginaProgramas.h
     ProcesoLogica.cpp ProcesoLogica.h
     Terminal.cpp Terminal.h
 )

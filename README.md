@@ -13,7 +13,7 @@ I keep Arch Linux running on several family PCs. This panel turns the things the
 ### Features
 - **Traffic light on the home page**: green, yellow or red for the last backup, free disk space, overdue updates and disk health, read without a password.
 - **System updates** in a terminal window (pacman plus the AUR apps that are already installed).
-- **AUR apps without an AUR helper**: one-click install and update for a curated list (Vesktop, Heroic, PCSX2…).
+- **Install programs**: a curated list in tabs (browsers, office, games, printers…), from the Arch repositories or the AUR, without an AUR helper.
 - **Backups to a home server** over SSH and rsync, with previous versions, restoring a whole folder or a single file, and a read-only "browse my backup" view. Each PC gets its own restricted SSH key that can only reach its own backup.
 - **Video and music downloads** with yt-dlp: format (MKV/MP4/WebM), quality, audio and subtitle tracks; music sorted by artist.
 - **Steam**: installs the latest GE-Proton.
@@ -59,7 +59,7 @@ Mantengo Arch Linux en varias computadoras de la familia. Este panel convierte l
 ### Qué hace
 - **Semáforo en la portada**: verde, amarillo o rojo para el último respaldo, el lugar en el disco, las actualizaciones atrasadas y la salud de los discos, sin pedir contraseña.
 - **Actualizar el sistema** en una terminal (pacman y las apps del AUR que ya están instaladas).
-- **Apps del AUR sin ayudante**: instalar y actualizar con un clic una lista elegida (Vesktop, Heroic, PCSX2…).
+- **Instalar programas**: una lista elegida, en pestañas (navegadores, oficina, juegos, impresoras…), de los repositorios de Arch o del AUR, sin ayudante.
 - **Respaldos a un servidor de la casa** por SSH y rsync, con versiones anteriores, restaurar todo, una carpeta o un archivo, y una vista de solo lectura del respaldo. Cada PC tiene su propia llave SSH limitada, que solo llega a su respaldo.
 - **Descargar videos y música** con yt-dlp: formato (MKV/MP4/WebM), calidad, pistas de audio y subtítulos; la música queda ordenada por artista.
 - **Steam**: instala la última versión de GE-Proton.

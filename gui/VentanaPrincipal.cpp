@@ -11,7 +11,7 @@
 #include "PaginaRespaldo.h"
 #include "PaginaSteam.h"
 #include "PaginaAndroid.h"
-#include "PaginaAUR.h"
+#include "PaginaProgramas.h"
 #include "PaginaMinecraft.h"
 #include "PaginaNotificacion.h"
 #include "PaginaTutoriales.h"
@@ -102,12 +102,19 @@ VentanaPrincipal::VentanaPrincipal(const QString &base, QWidget *parent)
     herramientas.insert(QStringLiteral("notificaciones"), new PaginaNotificacion(logica, this));
     // Actualizar el Manager (paquete del repositorio de la casa) e instalar las otras apps (comun/apps)
     herramientas.insert(QStringLiteral("apps"), new apps::PanelApps(QStringLiteral("Arch-Linux-Manager"), this));
-    // Apps del AUR (Claude, Equibop, Vesktop, Heroic, PCSX2, Linux Command Library), según el equipo
-    herramientas.insert(QStringLiteral("aur"), new PaginaAUR(base, this));
+    // Los programas de la ISO de Arch y los propios, en pestañas (cuáles, según el equipo: Common/Catalogo.sh)
+    auto *programas = new PaginaProgramas(base, this);
+    herramientas.insert(QStringLiteral("programas"), programas);
+    connect(programas, &PaginaProgramas::abrirHerramienta, this, [this, programas](const QString &cual) {
+        if (QWidget *pagina = herramientas.value(cual)) {
+            mostrarPagina(pagina, pagina->windowTitle(), true);
+            volverA = programas;
+        }
+    });
 
-    // Con deslizador, para que en una pantalla baja no se encime nada. Minecraft, las apps y las del AUR ya traen el suyo
+    // Con deslizador, para que en una pantalla baja no se encime nada. Minecraft, las apps y los programas ya traen el suyo
     for (auto it = herramientas.begin(); it != herramientas.end(); ++it) {
-        if (it.key() != u"minecraft" && it.key() != u"apps" && it.key() != u"aur")
+        if (it.key() != u"minecraft" && it.key() != u"apps" && it.key() != u"programas")
             it.value() = new Desplazable(it.value(), this);
         ui->paginas->addWidget(it.value());
     }
@@ -397,6 +404,10 @@ void VentanaPrincipal::cambiarSeccion(int fila)
 
 void VentanaPrincipal::volver()
 {
+    if (QWidget *pagina = volverA) {
+        mostrarPagina(pagina, pagina->windowTitle(), true);
+        return;
+    }
     cambiarSeccion(ui->listaSecciones->currentRow());
 }
 
@@ -415,6 +426,7 @@ void VentanaPrincipal::pedirAltoSolo(const QWidget *visible)
 
 void VentanaPrincipal::mostrarPagina(QWidget *pagina, const QString &titulo, bool conVolver)
 {
+    volverA = nullptr;
     pedirAltoSolo(pagina);
     ui->paginas->setCurrentWidget(pagina);
     ui->etiquetaTitulo->setText(titulo);
